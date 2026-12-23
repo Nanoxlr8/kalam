@@ -73,6 +73,15 @@ impl AudioStore {
         Ok(recording.encoder.secs())
     }
 
+    /// The recording is over, however that came: ended, cancelled, or the microphone failed. What was heard is kept, a file
+    /// without any sound goes. Nothing happens when it is closed or deleted already.
+    pub fn close(&mut self, id: JobId) -> Result<()> {
+        if self.is_recording(id) && self.finish(id)? == 0.0 {
+            self.delete(id)?;
+        }
+        Ok(())
+    }
+
     pub fn has(&self, id: JobId) -> bool {
         self.known.contains(&id)
     }
@@ -228,6 +237,25 @@ mod tests {
         assert!(!store.has(5));
         assert!(matches!(store.load(5), Err(Error::NotFound)));
         assert!(!dir.join("audio/5.ogg").exists());
+    }
+
+    #[test]
+    fn closing_keeps_what_was_heard_and_nothing_else() {
+        let dir = TempDir::new();
+        let mut store = AudioStore::open(dir.path()).unwrap();
+        // The microphone broke half-way.
+        record(&mut store, 1, &speech(0.4));
+        // It never opened.
+        store.start(2).unwrap();
+        // The press was a shortcut, so the recording was deleted.
+        record(&mut store, 3, &speech(0.4));
+        store.delete(3).unwrap();
+        for id in [1, 2, 3, 1] {
+            store.close(id).unwrap();
+        }
+        assert_eq!((store.ids(), store.recording_ids().len()), (vec![1], 0));
+        assert_eq!(store.secs(1).unwrap(), 0.4);
+        assert!(!dir.join("2.ogg").exists() && !dir.join("3.ogg").exists());
     }
 
     #[test]

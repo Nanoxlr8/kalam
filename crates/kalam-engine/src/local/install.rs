@@ -624,3 +624,355 @@ fn gone(result: io::Result<()>) -> io::Result<()> {
         other => other,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::AtomicU32;
+
+    /// What the server does wrong.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Fault {
+        None,
+        /// Closes the first few connections after this many bytes.
+        Breaks(usize, u32),
+        /// Sends one wrong byte in the first answer.
+        FlipsOnce,
+        FlipsAlways,
+        IgnoresRanges,
+        Missing,
+        BusyOnce,
+        /// Sends a little and then nothing, but keeps the connection.
+        Stalls,
+    }
+
+    struct Server {
+        base: String,
+        requests: Arc<AtomicU32>,
+        sent: Arc<AtomicU32>,
+    }
+
+    fn serve(data: Vec<u8>, fault: Fault) -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (requests, sent) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let (count, bytes) = (requests.clone(), sent.clone());
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let number = count.fetch_add(1, SeqCst);
+                let _ = answer(stream, &data, fault, number, &bytes);
+            }
+        });
+        Server { base, requests, sent }
+    }
+
+    fn answer(mut stream: TcpStream, data: &[u8], fault: Fault, number: u32, sent: &AtomicU32) -> io::Result<()> {
+        let mut request = vec![];
+        let mut byte = [0];
+        while !request.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte)?;
+            request.push(byte[0]);
+        }
+        let request = String::from_utf8_lossy(&request).to_lowercase();
+        let range = request.split("range: bytes=").nth(1).unwrap().split("\r\n").next().unwrap();
+        let (from, to) = range.split_once('-').unwrap();
+        let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
+        let mut body = data[from..=to].to_vec();
+        let status = match fault {
+            Fault::Missing => "404 Not Found",
+            Fault::BusyOnce if number == 0 => "503 Busy",
+            Fault::IgnoresRanges => {
+                body = data.to_vec();
+                "200 OK"
+            }
+            _ => "206 Partial Content",
+        };
+        if status.starts_with(['4', '5']) {
+            body.clear();
+        }
+        if fault == Fault::FlipsAlways || fault == Fault::FlipsOnce && number == 0 {
+            let middle = body.len() / 2;
+            body[middle] ^= 1;
+        }
+        write!(stream, "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len())?;
+        match fault {
+            Fault::Breaks(after, times) if number < times => body.truncate(after),
+            Fault::Stalls => body.truncate(1000),
+            _ => {}
+        }
+        sent.fetch_add(body.len() as u32, SeqCst);
+        stream.write_all(&body)?;
+        if fault == Fault::Stalls {
+            thread::sleep(Duration::from_secs(20));
+        }
+        Ok(())
+    }
+
+    fn tar(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut out = vec![];
+        for (name, data) in files {
+            let mut header = [0u8; 512];
+            header[..name.len()].copy_from_slice(name.as_bytes());
+            header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+            header[156] = if name.ends_with('/') { b'5' } else { b'0' };
+            out.extend(header);
+            out.extend(*data);
+            out.resize(out.len().next_multiple_of(512), 0);
+        }
+        out.resize(out.len() + 1024, 0);
+        out
+    }
+
+    fn noise(len: usize) -> Vec<u8> {
+        let mut x = 7u32;
+        std::iter::repeat_with(|| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (x >> 24) as u8
+        })
+        .take(len)
+        .collect()
+    }
+
+    fn hash(data: &[u8]) -> &'static str {
+        Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect::<String>().leak()
+    }
+
+    const FOLDER: &str = "some-folder/";
+
+    fn archive() -> (Vec<u8>, &'static Source) {
+        let model = noise(400_000);
+        let plain = tar(&[
+            (FOLDER, b""),
+            ("some-folder/README.md", b"not wanted"),
+            ("some-folder/model.onnx", &model),
+            ("some-folder/tokens.txt", b"a 1"),
+        ]);
+        let mut packer = bzip2::write::BzEncoder::new(vec![], bzip2::Compression::fast());
+        packer.write_all(&plain).unwrap();
+        let packed = packer.finish().unwrap();
+        let wanted = vec![Wanted { name: "model.onnx", size: 400_000 }, Wanted { name: "tokens.txt", size: 3 }];
+        let source = source(&packed, 0, packed.len(), Pack::TarBz2(wanted.leak()));
+        (packed, source)
+    }
+
+    fn source(data: &[u8], offset: usize, size: usize, pack: Pack) -> &'static Source {
+        let sha256 = hash(&data[offset..offset + size]);
+        Box::leak(Box::new(Source { path: "x/y.bin", offset: offset as u64, size: size as u64, sha256, pack }))
+    }
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Folder {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let name = format!("kalam-install-{}-{}", std::process::id(), NEXT.fetch_add(1, SeqCst));
+            Folder(std::env::temp_dir().join(name))
+        }
+        fn parts(&self) -> Vec<u64> {
+            let Ok(entries) = fs::read_dir(self.0.join(DOWNLOADS)) else { return vec![] };
+            entries.map(|e| e.unwrap().metadata().unwrap().len()).collect()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn install(folder: &Folder, server: &Server, source: &'static Source) -> Result<(), String> {
+        install_with(folder, server, source, None, &|_| Ok(()), &Cancel::default())
+    }
+
+    fn install_with(
+        folder: &Folder,
+        server: &Server,
+        source: &'static Source,
+        second_choice: Option<&'static Source>,
+        trial: &dyn Fn(&Path) -> Result<(), String>,
+        cancel: &Cancel,
+    ) -> Result<(), String> {
+        let plan = Plan { sources: std::slice::from_ref(source), second_choice };
+        Job { dir: &folder.0, base: &server.base, plan: &plan, cancel, tell: &|_| {} }.run(trial)
+    }
+
+    fn is_ready(folder: &Folder) -> bool {
+        matches!(state(&folder.0), LocalModelState::Ready)
+    }
+
+    #[test]
+    fn installs_and_removes() {
+        let (data, source) = archive();
+        let (folder, server) = (Folder::new(), serve(data, Fault::None));
+        assert!(!is_ready(&folder));
+        install(&folder, &server, source).unwrap();
+        assert!(is_ready(&folder));
+        assert_eq!(fs::read(model_dir(&folder.0).join("model.onnx")).unwrap(), noise(400_000));
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1, "no left-overs");
+        // Again, over the old one.
+        install(&folder, &server, source).unwrap();
+        assert!(is_ready(&folder));
+        fs::write(model_dir(&folder.0).join("tokens.txt"), "").unwrap();
+        assert!(!is_ready(&folder), "a cut-off file shows");
+        remove(&folder.0).unwrap();
+        assert!(!folder.0.exists());
+        remove(&folder.0).unwrap();
+    }
+
+    #[test]
+    fn removing_leaves_foreign_files_alone() {
+        let folder = Folder::new();
+        fs::create_dir_all(folder.0.join(DOWNLOADS)).unwrap();
+        fs::write(folder.0.join("history.db"), "x").unwrap();
+        remove(&folder.0).unwrap();
+        assert!(folder.0.join("history.db").exists() && !folder.0.join(DOWNLOADS).exists());
+    }
+
+    #[test]
+    fn a_broken_connection_continues_where_it_stopped() {
+        let (data, source) = archive();
+        let size = data.len() as u32;
+        let (folder, server) = (Folder::new(), serve(data, Fault::Breaks(150_000, 2)));
+        install(&folder, &server, source).unwrap();
+        assert_eq!(server.requests.load(SeqCst), 3);
+        assert_eq!(server.sent.load(SeqCst), size, "no byte was fetched twice");
+    }
+
+    #[test]
+    fn continues_after_a_restart_of_the_app() {
+        let (data, source) = archive();
+        let folder = Folder::new();
+        let part = folder.0.join(DOWNLOADS).join(format!("{}.part", &source.sha256[..16]));
+        fs::create_dir_all(part.parent().unwrap()).unwrap();
+        fs::write(&part, &data[..300_000]).unwrap();
+        let (size, server) = (data.len(), serve(data, Fault::None));
+        install(&folder, &server, source).unwrap();
+        assert_eq!(server.sent.load(SeqCst) as usize, size - 300_000);
+    }
+
+    #[test]
+    fn damaged_bytes_get_one_fresh_start() {
+        let (data, source) = archive();
+        let (folder, server) = (Folder::new(), serve(data, Fault::FlipsOnce));
+        install(&folder, &server, source).unwrap();
+        assert!(is_ready(&folder));
+    }
+
+    #[test]
+    fn a_download_that_stays_damaged_is_never_installed() {
+        let (data, source) = archive();
+        let (folder, server) = (Folder::new(), serve(data, Fault::FlipsAlways));
+        let error = install(&folder, &server, source).unwrap_err();
+        assert!(error.contains("damaged"), "{error}");
+        assert!(!is_ready(&folder) && folder.parts().is_empty());
+    }
+
+    #[test]
+    fn servers_that_ignore_ranges_or_are_busy_still_work() {
+        for fault in [Fault::IgnoresRanges, Fault::BusyOnce] {
+            let (data, source) = archive();
+            let (folder, server) = (Folder::new(), serve(data, fault));
+            install(&folder, &server, source).unwrap();
+            assert!(is_ready(&folder));
+        }
+    }
+
+    #[test]
+    fn a_missing_file_fails_at_once() {
+        let (data, source) = archive();
+        let (folder, server) = (Folder::new(), serve(data, Fault::Missing));
+        assert!(install(&folder, &server, source).unwrap_err().contains("404"));
+        assert_eq!(server.requests.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn one_file_out_of_the_middle_of_a_zip() {
+        let file = noise(50_000);
+        let packed = miniz_oxide::deflate::compress_to_vec(&file, 6);
+        let zip = [noise(777), packed.clone(), noise(5_000)].concat();
+        for fault in [Fault::None, Fault::IgnoresRanges] {
+            let source = source(&zip, 777, packed.len(), Pack::Deflate(Wanted { name: "lib.dll", size: 50_000 }));
+            let (folder, server) = (Folder::new(), serve(zip.clone(), fault));
+            install(&folder, &server, source).unwrap();
+            assert_eq!(fs::read(model_dir(&folder.0).join("lib.dll")).unwrap(), file);
+        }
+    }
+
+    #[test]
+    fn cancelling_is_quick_and_keeps_what_came() {
+        let (data, source) = archive();
+        let (folder, server) = (Folder::new(), serve(data, Fault::Stalls));
+        let cancel = Cancel::default();
+        let started = Mutex::new(Instant::now());
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                while folder.parts() != [1000] {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                *started.lock().unwrap() = Instant::now();
+                cancel.flag.store(true, SeqCst);
+                cancel.notify.notify_one();
+            });
+            install_with(&folder, &server, source, None, &|_| Ok(()), &cancel).unwrap_err();
+        });
+        assert!(started.lock().unwrap().elapsed() < Duration::from_secs(2));
+        assert_eq!(folder.parts(), [1000]);
+    }
+
+    #[test]
+    fn the_second_runtime_replaces_one_that_does_not_load() {
+        let (data, source) = archive();
+        let (folder, server) = (Folder::new(), serve(data, Fault::None));
+        let trials = std::cell::RefCell::new(0);
+        let trial = |_: &Path| {
+            *trials.borrow_mut() += 1;
+            if *trials.borrow() == 1 { Err("no such module".to_string()) } else { Ok(()) }
+        };
+        install_with(&folder, &server, source, Some(source), &trial, &Cancel::default()).unwrap();
+        assert!(is_ready(&folder));
+        let nothing_works = |_: &Path| Err("broken".to_string());
+        let (folder, cancel) = (Folder::new(), Cancel::default());
+        install_with(&folder, &server, source, Some(source), &nothing_works, &cancel).unwrap_err();
+        assert!(!is_ready(&folder));
+    }
+
+    #[test]
+    fn too_little_space_is_said_before_downloading() {
+        let (data, small) = archive();
+        let huge = Wanted { name: "model.onnx", size: 1 << 50 };
+        let source = Box::leak(Box::new(Source { pack: Pack::TarBz2(vec![huge].leak()), ..*small }));
+        let (folder, server) = (Folder::new(), serve(data, Fault::None));
+        let error = install(&folder, &server, source).unwrap_err();
+        assert!(error.contains("GB of free disk space"), "{error}");
+        assert_eq!(server.requests.load(SeqCst), 0);
+    }
+
+    #[test]
+    fn a_disk_that_fills_up_is_said_so() {
+        assert_eq!(disk(ErrorKind::StorageFull.into()), "The disk is full.");
+        let into = Path::new("/dev");
+        if into.join("full").exists() {
+            // Every write to this device fails like a full disk.
+            let full = Wanted { name: "full", size: 3 };
+            assert!(matches!(save(&mut &b"abc"[..], &full, into), Err(Unpack::Disk(e)) if e.kind() == ErrorKind::StorageFull));
+        }
+    }
+
+    #[test]
+    fn every_pinned_hash_looks_like_one() {
+        for source in PLAN.sources.iter().chain(PLAN.second_choice) {
+            assert!(source.sha256.len() == 64 && source.sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{}", source.path);
+        }
+    }
+
+    #[test]
+    fn garbage_archives_are_refused() {
+        let folder = Folder::new();
+        fs::create_dir_all(&folder.0).unwrap();
+        let wanted = [Wanted { name: "a", size: 3 }];
+        for bytes in [vec![], vec![0; 10_000], noise(10_000), tar(&[("x/a", b"wrong size")]), tar(&[("a", b"abc")])[..514].to_vec()] {
+            assert!(matches!(unpack_tar(&mut &bytes[..], &wanted, &folder.0), Err(Unpack::Damaged)));
+        }
+    }
+}

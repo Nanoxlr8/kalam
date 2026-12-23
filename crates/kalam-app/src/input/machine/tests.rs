@@ -369,6 +369,14 @@ fn a_key_that_stays_taken_is_reported_once() {
 }
 
 #[test]
+fn a_shortcut_of_windows_is_not_blamed_on_another_program() {
+    let taken = [(Mods::CTRL.with(Mods::WIN), VK_SPACE)].into();
+    let mut rig = rig_with(Fake { taken, ..Fake::default() }, names("ctrl+win+space", "", ""));
+    rig.wait(10_000);
+    assert_eq!(rig.heard(), [Unavailable(Dictate, KeyProblem::Reserved)]);
+}
+
+#[test]
 fn a_key_that_is_free_a_moment_later_is_never_reported() {
     let mut rig = rig_with(Fake { taken: [(Mods::NONE, F8)].into(), ..Fake::default() }, names("f8", "", ""));
     rig.wait(1000);

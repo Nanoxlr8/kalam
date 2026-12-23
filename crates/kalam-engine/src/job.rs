@@ -432,6 +432,7 @@ impl Recording {
             }
             // Over before the end signal: the server gave up on this turn. Another engine writes it down.
             Some(LiveEvent::Done(_)) => {
+                self.asked.push(live.who.model.clone());
                 self.lost = Some(EngineError::Dropped("the live turn ended early".into()));
                 self.live = None;
             }

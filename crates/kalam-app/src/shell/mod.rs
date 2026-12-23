@@ -14,7 +14,7 @@ use kalam_core::orchestrator::{Input, Now, Orchestrator, PillButton, PillPhase};
 use kalam_core::settings::Settings;
 use kalam_engine::{Engine, EngineConfig, EngineEvent, EngineHealth, Keys, LocalModelState};
 use serde_json::json;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -101,6 +101,8 @@ pub struct App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// A message came while the app was busy with another one.
+    static MISSED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Runs Kalam until the user quits. `hidden`: started by Windows, so without the main window.
@@ -176,12 +178,20 @@ fn hidden_window() -> windows::core::Result<HWND> {
     }
 }
 
-/// Skipped when the app is busy with another message; events stay in the queue until the next wake-up.
-fn with_app(job: impl FnOnce(&mut App)) -> bool {
+/// Skipped when the app is busy with another message, which happens when Windows delivers one in the middle of a call.
+/// The queue is then looked at again right after.
+fn with_app(job: impl FnOnce(&mut App)) {
     APP.with(|slot| match slot.try_borrow_mut() {
-        Ok(mut app) => app.as_mut().map(job).is_some(),
-        Err(_) => false,
-    })
+        Ok(mut app) => {
+            if let Some(app) = app.as_mut() {
+                job(app);
+                if MISSED.take() {
+                    app.queue.attach(app.hwnd);
+                }
+            }
+        }
+        Err(_) => MISSED.set(true),
+    });
 }
 
 unsafe extern "system" fn on_message(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -263,11 +273,7 @@ impl App {
             CaptureThread::spawn(MicChoice::from(&settings), move |event| match event {
                 CaptureEvent::Frame { id, frame } => {
                     engine.push(id, frame.clone());
-                    disk.run(move |store| {
-                        if let Err(error) = store.audio.append(id, &frame) {
-                            log!("recording {id}: {error}");
-                        }
-                    });
+                    disk.record(id, frame);
                 }
                 event => queue.send(Event::Capture(event)),
             })?
@@ -383,10 +389,14 @@ impl App {
 }
 
 fn engine_config(settings: &Settings, keys: &Keys, folders: &Folders) -> EngineConfig {
+    #[cfg(not(feature = "rig"))]
+    let endpoints = kalam_engine::Endpoints::default();
+    #[cfg(feature = "rig")]
+    let endpoints = crate::rig::endpoints();
     EngineConfig {
         settings: settings.clone(),
         keys: keys.clone(),
-        endpoints: Default::default(),
+        endpoints,
         local_dir: folders.local_model(),
     }
 }

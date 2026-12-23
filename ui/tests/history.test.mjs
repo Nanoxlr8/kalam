@@ -19,10 +19,10 @@ const act = async (page, name, index = 0) => {
 };
 const ids = (page) => page.$$eval('.row', (rows) => rows.map((row) => Number(row.dataset.id)));
 
-test('10,000 rows: scrolling to the end stays smooth and the page stays small', async () => {
+test('10,000 rows: scrolling to the end stays smooth and the page stays small', async (t) => {
   const page = await history('rows=10000');
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Performance.enable');
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });   // processor time, so a busy test machine does not count
   const busy = async () => {
     const { metrics } = await cdp.send('Performance.getMetrics');
     return ['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration'].reduce((sum, name) => sum + metrics.find((m) => m.name === name).value * 1000, 0);
@@ -44,6 +44,7 @@ test('10,000 rows: scrolling to the end stays smooth and the page stays small', 
   assert.equal(run.chunks, 400);
   assert.equal(run.last, '101', 'the oldest row was reached');
   assert.ok(run.most < 6000, `${run.most} elements at once`);
+  t.diagnostic(`${perFrame.toFixed(1)} ms of work per frame`);
   assert.ok(perFrame < 16, `${perFrame.toFixed(1)} ms of work per frame`);
   // Back at the top the first rows are rebuilt, in order and without gaps.
   await page.evaluate(() => { document.getElementById('main').scrollTop = 0; });
@@ -110,6 +111,15 @@ test('delete asks in place, a double click does not confirm, and only that row g
   await page.waitForFunction((id) => !document.querySelector(`[data-id="${id}"]`), before[1]);
   assert.deepEqual(await page.sent('history.delete'), [{ id: before[1] }]);
   assert.deepEqual((await ids(page)).slice(0, 5), before.filter((id) => id !== before[1]).slice(0, 5));
+  await page.done();
+});
+
+test('a row whose key press was only a shortcut goes away by itself', async () => {
+  const page = await history();
+  const before = await ids(page);
+  await page.app('removed', { id: before[0] });
+  await page.app('removed', { id: 999999 });
+  assert.deepEqual((await ids(page)).slice(0, 5), before.slice(1, 6));
   await page.done();
 });
 

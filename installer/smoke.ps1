@@ -17,7 +17,12 @@ function Check([string]$what, [scriptblock]$test, [int]$seconds = 15) {
     Write-Host "FAIL  $what"
     $script:failed += $what
 }
-function Kalam { Get-Process Kalam -ErrorAction SilentlyContinue | Where-Object Path -eq $exe }
+# Kalam itself, not the short-lived check of the keep-alive task.
+function Kalam {
+    Get-CimInstance Win32_Process -Filter "Name = 'Kalam.exe'" |
+        Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -notmatch "--(keep-alive|quit)" } |
+        ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+}
 # Into a file and into the log, so that it can be looked at without downloading anything.
 function Shot([string]$name) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -59,8 +64,8 @@ Check "gone after being killed" { @(Kalam).Count -eq 0 }
 Start-ScheduledTask -TaskName $task
 Check "comes back by itself" { @(Kalam).Count -eq 1 -and (Kalam).Id -ne $first } 30
 
-$memory = Kalam
 Start-Sleep 5
+$memory = Kalam
 $memory.Refresh()
 "{0,-6}memory: {1:N1} MB private, {2:N1} MB working set, {3} threads, {4} handles" -f "", ($memory.PrivateMemorySize64 / 1MB), ($memory.WorkingSet64 / 1MB), $memory.Threads.Count, $memory.HandleCount | Write-Host
 $before = $memory.TotalProcessorTime
@@ -68,7 +73,8 @@ Start-Sleep 10
 $memory.Refresh()
 $used = ($memory.TotalProcessorTime - $before).TotalMilliseconds
 Write-Host ("      processor while idle: {0:N0} ms in 10 s" -f $used)
-Check "costs nothing while idle" { $used -lt 200 } 0
+Check "costs nothing while idle" { -not $memory.HasExited -and $used -lt 200 } 0
+Check "stays small" { $memory.PrivateMemorySize64 -gt 1MB -and $memory.PrivateMemorySize64 -lt 30MB } 0
 
 Start-Process $exe "--quit" -Wait
 Check "quits when told to" { @(Kalam).Count -eq 0 }

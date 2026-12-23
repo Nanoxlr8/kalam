@@ -45,11 +45,11 @@ mod gui {
         user_copies_text("mine");
         for which in [EDIT, RICH] {
             let mut times = vec![];
-            for text in texts() {
+            for text in texts().iter().cycle().take(20) {
                 target.clear();
                 target.focus(which);
                 assert!(arrived(&kalam.dictate("قبل. ")));
-                let done = kalam.dictate(&text);
+                let done = kalam.dictate(text);
                 assert_eq!(done.outcome, InsertOutcome::Verified, "control {which}");
                 assert_eq!(target.text(which), format!("قبل. {text}"));
                 times.push(done.ms);
@@ -103,6 +103,10 @@ mod gui {
                 assert!(arrived(&done), "{round}: {done:?}");
                 wanted += &text;
                 times.push(done.ms);
+                if !nameless {
+                    // Nobody dictates faster than this; without the pause the time to put the clipboard back is counted too.
+                    std::thread::sleep(ms(350));
+                }
             }
             wait_for("all fifty", ms(3000), || target.text(DRAWN).len() >= wanted.len());
             assert_eq!(target.text(DRAWN), wanted);
@@ -314,9 +318,11 @@ mod gui {
             for method in [InsertMethod::Paste, InsertMethod::Type] {
                 target.clear();
                 target.focus(which);
-                let done = kalam.put_by(&kalam.talk(), MIXED, method);
+                // The drawn control takes typed letters one unit at a time, so no emoji for it.
+                let text = if which == DRAWN { "الـ invoice رقم 12?" } else { MIXED };
+                let done = kalam.put_by(&kalam.talk(), text, method);
                 assert!(arrived(&done), "{done:?}");
-                wait_for("the text", ms(2000), || target.text(which) == MIXED);
+                wait_for("the text", ms(2000), || target.text(which) == text);
             }
         }
         target.use_layout(0x409);
@@ -478,6 +484,7 @@ mod gui {
                 let place = kalam.talk();
                 assert_eq!(place.field.state, FieldState::Editable, "{field} {round}: {:?}", place.field);
                 let done = kalam.put(&place, &more);
+                println!("Edge {field} {round}: {:?} {:.1} ms", done.outcome, done.ms);
                 assert!(arrived(&done), "{field} {round}: {done:?} {:?}", place.field);
                 wanted += &more;
                 edge.wait_for(field, &wanted);
@@ -546,33 +553,30 @@ mod gui {
         assert!(!win32::title_of(edge.program.window).contains("lost"));
     }
 
-    /// Waits for one line in the console and writes it to a file.
-    fn read_line_to(file: &std::path::Path) -> [String; 4] {
-        let script = format!("$x = [Console]::ReadLine(); [IO.File]::WriteAllText('{}', $x)", file.display());
-        ["powershell.exe".into(), "-NoProfile".into(), "-Command".into(), script]
-    }
-
     #[test]
     fn terminals() {
         let Some(_desktop) = desktop() else { return };
-        let windows_terminal = std::env::var("LOCALAPPDATA").map(|folder| std::path::Path::new(&folder).join(r"Microsoft\WindowsApps\wt.exe"));
-        let windows_terminal = windows_terminal.ok().filter(|exe| exe.exists());
-        let mut hosts = vec![(std::path::PathBuf::from("conhost.exe"), w!("ConsoleWindowClass"))];
-        match windows_terminal {
+        let mut hosts = vec![("conhost.exe".to_string(), w!("ConsoleWindowClass"))];
+        let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+        match [format!(r"{local}\Microsoft\WindowsApps\wt.exe"), r"C:\Program Files\WindowsApps\wt.exe".into()].into_iter().find(|exe| std::path::Path::new(exe).exists()) {
             Some(exe) => hosts.push((exe, w!("CASCADIA_HOSTING_WINDOW_CLASS"))),
             None => println!("Windows Terminal is not installed"),
         }
-        for (host, class) in hosts {
-            let file = temp_folder("terminal").join(format!("{}.txt", host.file_stem().unwrap().to_string_lossy()));
-            let program = launch(Command::new(&host).args(read_line_to(&file)), class);
-            std::thread::sleep(ms(4000));
+        for (i, (host, class)) in hosts.into_iter().enumerate() {
+            let file = temp_folder("terminal").join(format!("{i}.txt"));
+            // Waits for one line and writes it to a file.
+            let script = temp_folder("terminal").join("read.ps1");
+            std::fs::write(&script, "$x = [Console]::ReadLine(); [IO.File]::WriteAllText($args[0], $x)").unwrap();
+            let line = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File {} {}", script.display(), file.display());
+            let program = launch_from_shell(&host, &line, class);
+            std::thread::sleep(ms(5000));
             to_front(program.window);
             let kalam = Kalam::new();
             user_copies_text("mine");
             let place = kalam.talk();
             assert_eq!(place.target.kind, AppKind::Terminal, "{:?}", place.target);
             let done = kalam.put(&place, "1. echo one\n2. فاتورة two\n");
-            println!("{}: {:?} after {:.1} ms, {:?}", host.display(), done.outcome, done.ms, place.target);
+            println!("{host}: {:?} after {:.1} ms, {:?}", done.outcome, done.ms, place.target);
             assert!(arrived(&done), "{done:?}");
             expect_clipboard("mine");
             std::thread::sleep(ms(500));

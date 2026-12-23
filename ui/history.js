@@ -98,7 +98,7 @@
 
   /** A twenty-minute dictation shows its beginning; one press opens the rest. */
   function shortened(text) {
-    const more = h('button', { type: 'button', class: 'link', onclick: () => { text.classList.remove('long'); more.remove(); } }, t('show_all'));
+    const more = K.link(t('show_all'), () => { text.classList.remove('long'); more.remove(); });
     text.classList.add('long');
     return [text, more];
   }
@@ -556,6 +556,7 @@
       if (!list.count) { load(); return; }
       list.prepend(row);
     });
+    ctx.on('removed', ({ id }) => { list.remove(id); if (!list.count) load(); });
     load();
 
     return [
