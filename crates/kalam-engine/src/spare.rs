@@ -87,10 +87,6 @@ impl Spares {
         (right && alive).then_some(spare.socket)
     }
 
-    pub fn is_ready(&self) -> bool {
-        self.ready.borrow().is_some()
-    }
-
     /// Keeps the spare fresh. Runs next to everything else and never returns. Without a spare it has no timer.
     pub async fn keep(&self) {
         loop {

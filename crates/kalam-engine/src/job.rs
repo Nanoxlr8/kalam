@@ -45,6 +45,7 @@ const AT_ONCE: usize = 3;
 fn job(cx: Rc<Context>, spec: JobSpec, whole_clip: bool) -> Rc<Job> {
     let config = cx.config.borrow().clone();
     Rc::new(Job {
+        answered_before: cx.answers_of(spec.id),
         cx,
         id: spec.id,
         config,
@@ -100,7 +101,12 @@ pub(crate) async fn dictate(
                 Order::Finish { voiced_secs } => break voiced_secs,
             },
             event = rec.live_event() => rec.on_live(event),
-            _ = &mut warm, if warming => warming = false,
+            _ = &mut warm, if warming => {
+                warming = false;
+                if job.unreachable.get() {
+                    rec.start_local();
+                }
+            }
             Some((piece, result)) = racing.next() => results.add(piece, result),
         }
     };

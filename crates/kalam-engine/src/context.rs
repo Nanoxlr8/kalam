@@ -76,8 +76,8 @@ impl Context {
         }
     }
 
-    pub fn has_answered(&self, id: JobId, model: &str) -> bool {
-        self.answered.borrow().iter().any(|(i, m)| *i == id && m == model)
+    pub fn answers_of(&self, id: JobId) -> Vec<String> {
+        self.answered.borrow().iter().filter(|(i, _)| *i == id).map(|(_, m)| m.clone()).collect()
     }
 
     /// No service could be reached. Watched until one can.
