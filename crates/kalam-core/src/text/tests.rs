@@ -231,7 +231,8 @@ fn time_all(length: usize, tries: usize) -> Vec<(&'static str, Duration)> {
 fn twenty_thousand_characters_are_quick_and_growth_is_linear() {
     finish("warm up الميتنج");
     let (longer, tries) = if cfg!(debug_assertions) { (80_000, 3) } else { (160_000, 8) };
-    let small = time_all(20_000, tries);
+    // Spread over a longer time, so that a busy moment of the PC does not decide.
+    let small = time_all(20_000, tries * 5);
     let large = time_all(longer, tries);
     println!("20,000: {small:?}\n{longer}: {large:?}");
     for ((name, small), (_, large)) in small.iter().zip(&large) {
