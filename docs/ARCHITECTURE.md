@@ -39,7 +39,7 @@ Google's old route uploaded the clip after key-up and waited (~1.7 s, sometimes 
 
 1. A spare TLS+WebSocket connection is always ready (no quota, renewed quietly, dropped after long idle).
 2. Key down: capture starts, the spare gets its `setup`, frames stream as they are recorded.
-3. Speech pauses commit early, so the final text is usually ready before the key goes up, and long dictations cost the same as short ones.
+3. One turn per dictation, one socket per dictation (the engine's smart mode remembers earlier turns on a socket). Only literal mode may commit at pauses. Dictations past ~150 s are cut at a pause, because the server ends a turn at ~220 s.
 4. Key up: a short tail is recorded (last syllable), the live final arrives (target p50 under 500 ms).
 5. If live is late, breaks, or its text looks wrong, a *different* engine gets the whole clip. First good answer wins, exactly once.
 6. Nothing works? The audio is on disk, the row says why, one key retries, and offline rows are sent by themselves when the network returns.
