@@ -1,7 +1,32 @@
 //! Speech engines and the router that races them. Runs on its own thread with a single-threaded tokio runtime.
 //! Nothing here ever blocks the caller: every method only posts a message.
-use kalam_core::{Frame, JobId, JobKind, Transcript, FailReason, Settings};
+use kalam_core::data::AttemptEnd;
+use kalam_core::{FailReason, Frame, JobId, JobKind, Settings, Transcript};
 use std::sync::Arc;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+
+mod actor;
+mod audio;
+mod clip;
+mod context;
+mod errors;
+mod health;
+mod job;
+mod keytest;
+mod live;
+pub mod local;
+#[cfg(feature = "mock")]
+pub mod mock;
+mod net;
+mod offline;
+mod plan;
+mod polish;
+mod race;
+mod spare;
+mod tuning;
+
+use actor::Command;
+pub use tuning::{Check, Tuning};
 
 /// Engine ids, used in settings (`engine_order`), history rows and the UI.
 pub mod ids {
@@ -90,6 +115,11 @@ pub enum EngineEvent {
     /// Real quota numbers read from a 429.
     QuotaLearned { model: String, rpm: Option<u32>, rpd: Option<u32>, tpm: Option<u32> },
     LocalModel(LocalModelState),
+    /// One request to one model, for the attempts table: once when it leaves (`end` is None, it counts against the quota
+    /// from now on) and once when it is over. A live request starts with 0 seconds of audio.
+    Attempt { id: JobId, engine: String, model: String, audio_secs: f32, end: Option<AttemptEnd> },
+    /// After an `Offline` failure: a service can be reached again.
+    NetworkBack,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -113,35 +143,105 @@ pub enum LocalModelState {
     Failed { message: String },
 }
 
-/// Cheap to clone, callable from any thread, never blocks.
-#[derive(Clone)]
-pub struct Engine {
-    _private: Arc<()>,
-}
-
 /// Entry point of the offline helper process (`Kalam.exe --local-engine`). Returns the exit code.
 pub fn local_helper_main() -> i32 {
     0
 }
 
+/// Cheap to clone, callable from any thread, never blocks. The engine stops when the last one is dropped.
+#[derive(Clone)]
+pub struct Engine {
+    commands: UnboundedSender<Command>,
+    local: Option<Arc<dyn local::LocalEngine>>,
+}
+
 impl Engine {
     pub fn spawn(config: EngineConfig, on_event: impl Fn(EngineEvent) + Send + Sync + 'static) -> Engine {
-        let _ = (config, on_event);
-        Engine { _private: Arc::new(()) }
+        Engine::spawn_with(config, Tuning::default(), None, on_event)
     }
-    pub fn configure(&self, _config: EngineConfig) {}
+
+    /// With other timings, or another offline engine than the built-in one.
+    pub fn spawn_with(
+        config: EngineConfig,
+        tuning: Tuning,
+        local: Option<Arc<dyn local::LocalEngine>>,
+        on_event: impl Fn(EngineEvent) + Send + Sync + 'static,
+    ) -> Engine {
+        let (commands, inbox) = unbounded_channel();
+        let on_event: context::Emit = Arc::new(on_event);
+        let (thread_local, emit) = (local.clone(), on_event.clone());
+        let body = move || actor::thread_main(config, tuning, thread_local, inbox, emit);
+        if let Err(e) = std::thread::Builder::new().name("kalam-engine".into()).spawn(body) {
+            on_event(EngineEvent::Health(vec![EngineHealth { last_error: Some(e.to_string()), ..EngineHealth::default() }]));
+        }
+        Engine { commands, local }
+    }
+
+    fn send(&self, command: Command) {
+        // Only fails after `shutdown`, when nobody is interested any more.
+        let _ = self.commands.send(command);
+    }
+
+    /// New settings or keys. Dictations under way keep theirs.
+    pub fn configure(&self, config: EngineConfig) {
+        self.send(Command::Configure(Box::new(config)));
+    }
+
     /// Network changed or the PC woke up: drop stale sockets, dial a fresh spare.
-    pub fn refresh_connections(&self) {}
+    pub fn refresh_connections(&self) {
+        self.send(Command::Refresh);
+    }
+
     /// Key down. Audio may start arriving at once.
-    pub fn begin(&self, _spec: JobSpec) {}
-    pub fn push(&self, _id: JobId, _frame: Frame) {}
+    pub fn begin(&self, spec: JobSpec) {
+        self.send(Command::Begin(spec));
+    }
+
+    /// The app in front became known after `begin`: a new kind and prompt for backups and for the pass over the text.
+    /// The live engine keeps listening the way it was set up. Ignored after `finish`; `source_text` cannot be changed.
+    pub fn update(&self, spec: JobSpec) {
+        self.send(Command::Update(spec));
+    }
+
+    pub fn push(&self, id: JobId, frame: Frame) {
+        self.send(Command::Push(id, frame));
+    }
+
     /// Key up and the tail has been pushed.
-    pub fn finish(&self, _id: JobId, _voiced_secs: f32) {}
-    pub fn cancel(&self, _id: JobId) {}
+    pub fn finish(&self, id: JobId, voiced_secs: f32) {
+        self.send(Command::Finish(id, voiced_secs));
+    }
+
+    pub fn cancel(&self, id: JobId) {
+        self.send(Command::Cancel(id));
+    }
+
     /// Whole clip at once: Retry, offline queue.
-    pub fn transcribe_clip(&self, _spec: JobSpec, _pcm: Arc<Vec<i16>>, _voiced_secs: f32) {}
-    pub fn test_key(&self, _engine: &str, _key: &str) {}
-    pub fn download_local_model(&self) {}
-    pub fn remove_local_model(&self) {}
-    pub fn shutdown(&self) {}
+    pub fn transcribe_clip(&self, spec: JobSpec, pcm: Arc<Vec<i16>>, voiced_secs: f32) {
+        self.send(Command::Clip(spec, pcm, voiced_secs));
+    }
+
+    /// `engine` is the provider ("gemini"). An empty key means the saved one. Costs no quota.
+    pub fn test_key(&self, engine: &str, key: &str) {
+        self.send(Command::TestKey { engine: engine.into(), key: key.into() });
+    }
+
+    pub fn download_local_model(&self) {
+        if let Some(local) = &self.local {
+            local.download();
+        }
+    }
+
+    pub fn remove_local_model(&self) {
+        if let Some(local) = &self.local {
+            local.remove();
+        }
+    }
+
+    pub fn shutdown(&self) {
+        self.send(Command::Shutdown);
+        if let Some(local) = &self.local {
+            local.shutdown();
+        }
+    }
 }
