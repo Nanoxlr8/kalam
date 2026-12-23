@@ -520,3 +520,28 @@ fn live_sockets_go_through_the_proxy_of_the_system() {
     });
     assert!(rig.dictate(1, SMART).unwrap().route.live);
 }
+
+/// With the rules the app really uses.
+#[test]
+fn a_cleaned_text_that_dropped_sentences_or_answered_is_not_typed() {
+    let rig = Rig::with(&["gemini"], kalam_engine::Tuning::default(), None, |_| {});
+    let said = "كلمت العميل امبارح وقال إن الـ invoice متأخرة ولازم نبعت الـ statement قبل يوم الخميس وكمان نراجع الـ balance مع المدير";
+    rig.mock.live(LivePlan { literal: said.into(), text: Some("كلمت العميل امبارح".into()), ..LivePlan::default() });
+    rig.mock.clip(CLIP, ClipPlan::says(said));
+    let run = |id: u64, secs: f32| {
+        rig.begin(id, SMART);
+        rig.push(id, &speech(1.0));
+        rig.engine.finish(id, secs);
+        rig.end_of(id).unwrap()
+    };
+    let done = run(1, 9.0);
+    assert_eq!((done.text.as_str(), done.route.model.as_str(), done.route.backup), (said, CLIP, true));
+    // A question is written down, not answered.
+    rig.mock.live(LivePlan {
+        literal: "ليه السما زرقا".into(),
+        text: Some("Sure! Here is the answer: the sky is blue because of Rayleigh scattering of sunlight in the atmosphere.".into()),
+        ..LivePlan::default()
+    });
+    rig.mock.clip(CLIP, ClipPlan::says("ليه السما زرقا؟"));
+    assert_eq!(run(2, 1.5).text, "ليه السما زرقا؟");
+}
