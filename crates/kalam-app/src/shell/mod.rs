@@ -106,7 +106,7 @@ pub fn run(folders: Folders, hidden: bool) -> Result<(), Error> {
     let started = Instant::now();
     let (store, opened) = Store::open(&folders.data, Box::new(os::dpapi::Dpapi))?;
     log!("start {} settings {:?} migrated {}", env!("CARGO_PKG_VERSION"), opened.settings, opened.migrated);
-    if !matches!(opened.history, HistoryState::Fine) {
+    if !matches!(opened.history, kalam_core::data::HistoryCondition::Fine) {
         log!("history: {:?}", opened.history);
     }
     let first_run = !store.settings.onboarded;
