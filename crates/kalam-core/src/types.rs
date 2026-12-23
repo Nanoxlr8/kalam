@@ -147,7 +147,12 @@ pub enum FailReason {
     Server(String),
     /// The model answered or invented instead of transcribing, and no engine did better.
     Rejected(String),
+    /// The name of the microphone, empty when there is none.
     MicUnavailable(String),
+    /// The privacy settings of Windows do not let programs use the microphone.
+    MicBlocked,
+    /// Another program uses this microphone and does not share it.
+    MicBusy(String),
     /// The microphone is open but delivers pure silence.
     MicSilent(String),
     Internal(String),

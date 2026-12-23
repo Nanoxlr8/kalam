@@ -3,6 +3,7 @@ on:
   push:
     branches: ["main", "claude/**"]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -16,11 +17,51 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
+
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-pictures
+          path: target/pictures
+          if-no-files-found: ignore
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress }
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.Where({ $_.name -eq "kalam-app" }).version
+          & $makensis /V2 "/DVERSION=$version" "/DEXE=$pwd\target\release\Kalam.exe" "/DOUT=$pwd\Kalam-Setup.exe" installer\kalam.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Item target\release\Kalam.exe, Kalam-Setup.exe | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+          (Get-FileHash Kalam-Setup.exe -Algorithm SHA256).Hash.ToLower() + "  Kalam-Setup.exe" | Set-Content Kalam-Setup.exe.sha256
+      - name: Install it, use it, break it, remove it
+        shell: pwsh
+        timeout-minutes: 8
+        run: installer\smoke.ps1 -Setup .\Kalam-Setup.exe -Shots smoke
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-pictures
+          path: smoke
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kalam-Setup
+          path: |
+            Kalam-Setup.exe
+            Kalam-Setup.exe.sha256
