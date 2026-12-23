@@ -8,3 +8,4 @@ pub mod insert;
 pub mod os;
 pub mod pill;
 pub mod tray;
+pub mod window;
