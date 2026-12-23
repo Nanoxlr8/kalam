@@ -123,10 +123,7 @@ impl Job {
         self.text.phrases += 1;
         self.text.decode_ms += decode_ms;
         if !text.is_empty() {
-            if !self.text.text.is_empty() {
-                self.text.text.push(' ');
-            }
-            self.text.text.push_str(text);
+            join(&mut self.text.text, text);
             if let Some(tell) = &self.on_partial {
                 tell(&self.text.text);
             }
@@ -153,6 +150,18 @@ impl Job {
             helper.process.say(ToHelper::Finish { job: id });
         }
     }
+}
+
+/// The model ends every phrase like a sentence. When the next one goes on in small letters, it was only a pause.
+fn join(text: &mut String, next: &str) {
+    let goes_on = next.starts_with(|c: char| c.is_ascii_lowercase());
+    if goes_on && text.ends_with('.') && !text.ends_with("..") {
+        text.pop();
+    }
+    if !text.is_empty() {
+        text.push(' ');
+    }
+    text.push_str(next);
 }
 
 struct Helper {
@@ -489,5 +498,33 @@ impl Supervisor {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pause_inside_a_sentence_leaves_no_full_stop() {
+        let mut text = String::new();
+        for next in ["The bug came from the hospital.", "and two were health workers.", "Then what?", "nothing...", "ok"] {
+            join(&mut text, next);
+        }
+        assert_eq!(text, "The bug came from the hospital and two were health workers. Then what? nothing... ok");
+        let mut text = "\u{62a}\u{645}\u{627}\u{645}.".to_string();
+        join(&mut text, "\u{628}\u{643}\u{631}\u{629}.");
+        assert_eq!(text, "\u{62a}\u{645}\u{627}\u{645}. \u{628}\u{643}\u{631}\u{629}.");
+    }
+
+    #[test]
+    fn finished_audio_is_let_go_and_the_rest_is_kept() {
+        let mut job = Job::new(LocalOptions::default(), true, None);
+        (0..5).for_each(|_| job.add(Samples::Frame(vec![0; 320].into())));
+        job.phrase("a", 700, 1.0);
+        assert_eq!((job.audio.len(), job.audio_start, job.done), (3, 640, 700));
+        job.phrase("b", 9_999, 1.0);
+        assert_eq!((job.audio.len(), job.audio_start, job.done), (0, 1600, 1600));
+        assert_eq!((job.text.text.as_str(), job.text.phrases), ("a b", 2));
     }
 }

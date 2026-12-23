@@ -102,7 +102,7 @@ fn work(dir: &Path, shared: &Shared) -> Result<std::convert::Infallible, (Proble
             Work::Decode(phrase) => {
                 let started = Instant::now();
                 say(&FromHelper::Working { secs: seconds(phrase.pcm.len()) });
-                let text = repair::transcribe(&phrase, |pcm| model.transcribe(pcm, lang, &stop));
+                let text = repair::transcribe(&phrase, lang, |pcm, arabic| model.transcribe(pcm, arabic, &stop));
                 if shared.finished_and_wanted(job) {
                     let text = text.map_err(|e| (Problem::Decode, e))?;
                     say(&FromHelper::Phrase { job, text, end: phrase.end, decode_ms: ms_since(started) });

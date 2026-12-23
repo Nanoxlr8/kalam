@@ -42,7 +42,7 @@ pub use helper::run as helper_main;
 /// What to tell the model about a job.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalOptions {
-    /// The user's main language. Only used for phrases too short to recognise the language from.
+    /// The user's main language.
     pub lang: LocalLang,
 }
 
@@ -55,6 +55,7 @@ impl Default for LocalOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LocalLang {
+    /// The model finds out by itself, because English phrases are common; what it cannot place is tried again as Arabic.
     #[default]
     Arabic,
     /// Always let the model decide.

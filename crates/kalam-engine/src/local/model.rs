@@ -1,7 +1,6 @@
 //! Cohere Transcribe 2.0 Nano: audio -> features -> encoder -> greedy decoder -> text.
 use super::mel::{Mel, BANDS};
 use super::onnx::{Result, Runtime, Session, SessionOptions, Stop, Tensor};
-use super::LocalLang;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::path::Path;
@@ -18,8 +17,6 @@ const CACHE_SHAPE: [i64; 5] = [4, 1, 4, 1024, 128];
 const CACHE_LEN: usize = 4 * 4 * 1024 * 128;
 const POSITIONS: usize = 1024;
 const VOCAB: usize = 16_384;
-/// Phrases shorter than this are too short for the model to recognise the language from.
-const SHORT_SECS: f32 = 4.0;
 
 pub struct Model {
     runtime: Arc<Runtime>,
@@ -47,7 +44,8 @@ impl Model {
         &self.runtime.version
     }
 
-    pub fn transcribe(&self, pcm: &[i16], lang: LocalLang, stop: &Stop) -> Result<String> {
+    /// `arabic` tells the model the language; otherwise it finds out by itself.
+    pub fn transcribe(&self, pcm: &[i16], arabic: bool, stop: &Stop) -> Result<String> {
         let secs = pcm.len() as f32 / kalam_core::SAMPLE_RATE as f32;
         let (mut features, frames) = self.mel.features(pcm);
         let mut cross = [None, None];
@@ -57,7 +55,6 @@ impl Model {
         }
         drop(features);
         let [Some(cross_k), Some(cross_v)] = cross else { return Err("the encoder gave no output".into()) };
-        let arabic = lang == LocalLang::Arabic && secs < SHORT_SECS;
         let mut input = self.tokens.prompt(arabic).to_vec();
         // The decoder reads the caches of the last step and writes the next ones; two sets take turns.
         let mut caches = [(vec![0f32; CACHE_LEN], vec![0f32; CACHE_LEN]), (vec![0f32; CACHE_LEN], vec![0f32; CACHE_LEN])];
