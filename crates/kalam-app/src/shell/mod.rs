@@ -1,25 +1,26 @@
 //! The app itself: one hidden window on the UI thread. Events come in through the queue, the orchestrator decides, and
-//! this file hands its effects to the workers. Nothing here waits for anything.
+//! this module hands its effects to the workers. Nothing here waits for anything.
 use crate::capture::{CaptureEvent, CaptureThread, Mic, MicChoice};
 use crate::context::{ContextReady, ContextThread};
 use crate::input::{Hotkeys, InputEvent, InputThread};
 use crate::insert::{InsertDone, InsertThread};
-use crate::os::{self, clock, instance, Folders};
-use crate::pill::Pill;
-use crate::tray::{Tray, TrayCommand};
-use crate::window::{Look, MainWindow, Placement, WindowEvent};
 use crate::log;
+use crate::os::{self, clock, instance, keepalive, theme, Folders};
+use crate::pill::{Pill, PillLook};
+use crate::tray::{Tray, TrayCommand, TrayLook};
+use crate::window::{Look, MainWindow, Placement, WindowEvent};
 use kalam_core::data::{HistoryRow, Store};
 use kalam_core::orchestrator::{Input, Now, Orchestrator, PillButton, PillPhase};
 use kalam_core::settings::Settings;
-use kalam_core::JobId;
 use kalam_engine::{Engine, EngineConfig, EngineEvent, EngineHealth, Keys, LocalModelState};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use windows::core::w;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -33,10 +34,14 @@ use disk::Disk;
 use page::{CallId, Page};
 use queue::{Queue, WM_QUEUE};
 
+type Error = Box<dyn std::error::Error>;
+
 const WEBVIEW_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 const TICK_TIMER: usize = 1;
 const TICK_MS: u32 = 100;
-const DAY_SECS: f64 = 86_400.0;
+const DAY: Duration = Duration::from_secs(86_400);
+/// Where the main window was, kept among the settings.
+const WINDOW_PLACE: &str = "window";
 
 /// Everything that can happen, from every thread.
 pub enum Event {
@@ -56,4 +61,359 @@ pub enum Event {
     Keys(Keys),
     Row(Box<HistoryRow>),
     Copy(String),
+}
+
+pub struct App {
+    hwnd: HWND,
+    started: Instant,
+    folders: Folders,
+    queue: Queue<Event>,
+    brain: Orchestrator,
+    /// Texts from around the caret stay out of here: only what the prompts need.
+    keys: Keys,
+    input: InputThread,
+    capture: CaptureThread,
+    context: ContextThread,
+    insert: InsertThread,
+    engine: Engine,
+    disk: Disk,
+    page: Page,
+    pill: Pill,
+    tray: Tray,
+    // --- what the page asks for
+    mics: Vec<Mic>,
+    engines: Vec<EngineHealth>,
+    local_model: LocalModelState,
+    phase: &'static str,
+    /// The page to show as soon as the window has loaded.
+    goto: Option<String>,
+    /// The page is waiting for a key press.
+    capturing_key: Option<CallId>,
+    window_visible: bool,
+    last_level: Instant,
+    paused: bool,
+    housekept: Instant,
+    /// Speech seconds of recordings, for "Retry".
+    voiced: HashMap<u64, f32>,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Runs Kalam until the user quits. `hidden`: started by Windows, so without the main window.
+pub fn run(folders: Folders, hidden: bool) -> Result<(), Error> {
+    let started = Instant::now();
+    let (store, opened) = Store::open(&folders.data, Box::new(os::dpapi::Dpapi))?;
+    log!("start {} settings {:?} migrated {}", env!("CARGO_PKG_VERSION"), opened.settings, opened.migrated);
+    if let Some(problem) = &opened.history_unsaved {
+        log!("history cannot be saved: {problem}");
+    }
+    let first_run = !store.settings.onboarded;
+    let hwnd = hidden_window()?;
+    let (app, data_thread) = App::new(hwnd, started, folders, store)?;
+    let queue = app.queue.clone();
+    APP.with(|slot| *slot.borrow_mut() = Some(app));
+    queue.attach(hwnd);
+    if !hidden || first_run {
+        with_app(|app| app.show_window("home"));
+    }
+    log!("ready after {} ms", started.elapsed().as_millis());
+    let mut message = MSG::default();
+    // SAFETY: the usual message loop.
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    // Dropping the app stops the workers and closes the queue of the data thread, which then finishes what it has.
+    let app = APP.with(|slot| slot.borrow_mut().take());
+    if let Some(app) = app {
+        app.engine.shutdown();
+        app.page.0.close();
+    }
+    let _ = data_thread.join();
+    log!("end");
+    Ok(())
+}
+
+fn hidden_window() -> windows::core::Result<HWND> {
+    // SAFETY: a window class of our own with a matching callback.
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(on_message),
+            hInstance: instance,
+            lpszClassName: instance::WINDOW_CLASS,
+            ..Default::default()
+        });
+        // A normal window that is never shown, not a message-only one: only those hear that Windows is shutting down.
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            instance::WINDOW_CLASS,
+            w!("Kalam"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
+        )
+    }
+}
+
+/// Skipped when the app is busy with another message; events stay in the queue until the next wake-up.
+fn with_app(job: impl FnOnce(&mut App)) -> bool {
+    APP.with(|slot| match slot.try_borrow_mut() {
+        Ok(mut app) => app.as_mut().map(job).is_some(),
+        Err(_) => false,
+    })
+}
+
+unsafe extern "system" fn on_message(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match message {
+        WM_QUEUE => {
+            with_app(App::drain);
+        }
+        WM_TIMER if wparam.0 == TICK_TIMER => {
+            with_app(|app| app.feed(Input::Tick));
+        }
+        WM_SETTINGCHANGE => {
+            with_app(App::refresh_look);
+        }
+        WM_QUERYENDSESSION => return LRESULT(1),
+        WM_ENDSESSION if wparam.0 != 0 => {
+            log!("Windows is ending the session");
+            // SAFETY: ends the loop in `run`.
+            unsafe { PostQuitMessage(0) };
+        }
+        WM_CLOSE => {
+            // An installer, or a tool that closes programs. The keep-alive check brings Kalam back if it was not wanted.
+            log!("asked to close from outside");
+            // SAFETY: as above.
+            unsafe { PostQuitMessage(0) };
+        }
+        _ if message == instance::message() => {
+            if wparam.0 == 1 {
+                log!("asked to quit by the installer");
+                // SAFETY: as above.
+                unsafe { PostQuitMessage(0) };
+            } else {
+                with_app(|app| app.show_window("home"));
+            }
+        }
+        // SAFETY: passing on what Windows gave us.
+        _ => return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
+    LRESULT(0)
+}
+
+fn keys_of(store: &Store) -> Keys {
+    let names = store.secrets.states().into_keys();
+    Keys(names.filter_map(|name| store.secrets.get(&name).map(|key| (name.clone(), key.to_string()))).collect())
+}
+
+/// Turns a worker's reports into events of the queue.
+fn report<T>(queue: &Queue<Event>, wrap: fn(T) -> Event) -> impl Fn(T) + Send + Sync + 'static {
+    let queue = queue.clone();
+    move |event| queue.send(wrap(event))
+}
+
+impl App {
+    fn new(
+        hwnd: HWND,
+        started: Instant,
+        folders: Folders,
+        mut store: Store,
+    ) -> Result<(App, JoinHandle<()>), Error> {
+        let queue = Queue::<Event>::default();
+        let settings = store.settings.clone();
+        let keys = keys_of(&store);
+        let mut brain = Orchestrator::new(settings.clone(), store.next_id()?);
+        if let Ok(stats) = store.stats_home(clock::now(), &clock::utc_offset) {
+            if let Some(text) = stats.last.and_then(|row| row.text) {
+                brain.set_last_text(text);
+            }
+        }
+        let waiting = store.recover(clock::now()).unwrap_or_default();
+        for id in waiting {
+            if let Ok(Some(row)) = store.row(id) {
+                queue.send(Event::Feed(Input::RetryRow { id, kind: row.kind }));
+            }
+        }
+        let (disk, data_thread) = Disk::spawn(store)?;
+
+        let engine = Engine::spawn(engine_config(&settings, &keys, &folders), report(&queue, Event::Engine));
+        let capture = {
+            let (queue, engine, disk) = (queue.clone(), engine.clone(), disk.clone());
+            // Sound goes straight to the disk and the engine, not through the UI thread.
+            CaptureThread::spawn(MicChoice::from(&settings), move |event| match event {
+                CaptureEvent::Frame { id, frame } => {
+                    engine.push(id, frame.clone());
+                    disk.run(move |store| {
+                        if let Err(error) = store.audio.append(id, &frame) {
+                            log!("recording {id}: {error}");
+                        }
+                    });
+                }
+                event => queue.send(Event::Capture(event)),
+            })?
+        };
+        let page = Page(Arc::new(MainWindow::new(folders.web_cache(), report(&queue, Event::Window))));
+        let app = App {
+            hwnd,
+            started,
+            input: InputThread::spawn(Hotkeys::from(&settings), report(&queue, Event::Key))?,
+            context: ContextThread::spawn(report(&queue, Event::Context))?,
+            insert: InsertThread::spawn(report(&queue, Event::Inserted))?,
+            pill: Pill::create(pill_look(&settings), report(&queue, Event::Pill), report(&queue, Event::PillMoved))?,
+            tray: Tray::create(tray_look(&settings, &[], false, false), report(&queue, Event::Tray))?,
+            folders,
+            brain,
+            keys,
+            capture,
+            engine,
+            disk,
+            page,
+            mics: vec![],
+            engines: vec![],
+            local_model: LocalModelState::NotInstalled { download_mb: 0 },
+            phase: "idle",
+            goto: None,
+            capturing_key: None,
+            window_visible: false,
+            last_level: started,
+            paused: false,
+            housekept: started,
+            voiced: HashMap::new(),
+            queue,
+        };
+        app.queue.send(Event::Settings(Box::new(settings)));
+        app.queue.send(Event::Keys(app.keys.clone()));
+        app.housekeep();
+        Ok((app, data_thread))
+    }
+
+    fn drain(&mut self) {
+        for event in self.queue.take() {
+            self.on_event(event);
+        }
+    }
+
+    fn now(&self) -> Now {
+        self.started.elapsed()
+    }
+
+    fn settings(&self) -> &Settings {
+        &self.brain.settings
+    }
+
+    /// Lets the orchestrator decide, and carries out what it wants.
+    fn feed(&mut self, input: Input) {
+        self.feed_at(self.now(), input);
+    }
+
+    fn feed_at(&mut self, at: Now, input: Input) {
+        for effect in self.brain.handle(at, input) {
+            self.carry_out(effect);
+        }
+    }
+
+    fn show_window(&mut self, name: &str) {
+        let place = self.settings().extra.get(WINDOW_PLACE).cloned();
+        let place = place.and_then(|value| serde_json::from_value::<Placement>(value).ok());
+        if self.page.0.is_open() {
+            self.page.event("goto", json!({ "page": name }));
+        } else {
+            self.goto = Some(name.into());
+        }
+        self.page.0.open(self.look(), place);
+        self.window_visible = true;
+    }
+
+    fn look(&self) -> Look {
+        let settings = self.settings();
+        Look {
+            dark: theme::is_dark(&settings.ui_theme),
+            lang: settings.ui_lang.clone(),
+            theme: settings.ui_theme.clone(),
+        }
+    }
+
+    /// Colours, language and menus follow the settings.
+    fn refresh_look(&mut self) {
+        self.page.0.set_look(self.look());
+        self.pill.set_look(pill_look(self.settings()));
+        self.refresh_tray();
+    }
+
+    fn refresh_tray(&mut self) {
+        let recording = matches!(self.phase, "arming" | "listening");
+        self.tray.set(tray_look(self.settings(), &self.mics, self.paused, recording));
+    }
+
+    /// Deletes recordings that are old enough. At start and once a day, along with other work, so no timer is needed.
+    fn housekeep(&self) {
+        self.disk.run(|store| {
+            if let Err(error) = store.housekeep(clock::now()) {
+                log!("housekeeping: {error}");
+            }
+        });
+    }
+
+    fn quit(&self) {
+        log!("the user quit");
+        keepalive::user_quit(&self.folders.local);
+        // SAFETY: ends the loop in `run`.
+        unsafe { PostQuitMessage(0) };
+    }
+}
+
+fn engine_config(settings: &Settings, keys: &Keys, folders: &Folders) -> EngineConfig {
+    EngineConfig {
+        settings: settings.clone(),
+        keys: keys.clone(),
+        endpoints: Default::default(),
+        local_dir: folders.local_model(),
+    }
+}
+
+fn pill_look(settings: &Settings) -> PillLook {
+    PillLook {
+        lang: settings.ui_lang.clone(),
+        dark: theme::is_dark(&settings.ui_theme),
+        mode: settings.pill,
+        hotkey: settings.hotkey.clone(),
+        pos: settings.pill_pos,
+    }
+}
+
+fn tray_look(settings: &Settings, mics: &[Mic], paused: bool, recording: bool) -> TrayLook {
+    TrayLook {
+        lang: settings.ui_lang.clone(),
+        mode: settings.mode,
+        mics: mics.to_vec(),
+        mic_id: settings.mic_id.clone(),
+        autostart: settings.autostart,
+        paused,
+        recording,
+    }
+}
+
+/// Name of the phase for the page.
+fn phase_name(phase: PillPhase) -> &'static str {
+    match phase {
+        PillPhase::Idle => "idle",
+        PillPhase::Arming => "arming",
+        PillPhase::Listening => "listening",
+        PillPhase::Working => "working",
+        PillPhase::Done => "done",
+        PillPhase::Held => "held",
+        PillPhase::Notice => "notice",
+        PillPhase::Error => "error",
+    }
 }

@@ -1,8 +1,8 @@
 //! Small Windows helpers that belong to no worker.
 use std::path::{Path, PathBuf};
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, SW_SHOWNORMAL};
 
 pub mod autostart;
 pub mod clock;
@@ -11,6 +11,7 @@ pub mod dpapi;
 pub mod instance;
 pub mod keepalive;
 pub mod log;
+pub mod theme;
 
 /// Null-terminated UTF-16, for the structures that take a raw pointer.
 pub fn wide(text: &str) -> Vec<u16> {
@@ -70,4 +71,10 @@ pub fn open(what: &str) {
 
 pub fn open_folder(path: &Path) {
     open(&path.to_string_lossy());
+}
+
+/// For the few problems that keep Kalam from starting at all.
+pub fn alert(text: &str) {
+    // SAFETY: the strings outlive the call.
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Kalam"), MB_ICONERROR | MB_SETFOREGROUND) };
 }

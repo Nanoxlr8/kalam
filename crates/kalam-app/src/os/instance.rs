@@ -3,7 +3,7 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, FindWindowExW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW, HWND_MESSAGE,
+    AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW,
 };
 
 /// Class of the hidden window that takes messages for the app; see `shell`.
@@ -49,5 +49,5 @@ pub fn tell(quit: bool) -> bool {
 
 pub fn running() -> Option<HWND> {
     // SAFETY: a constant class name.
-    unsafe { FindWindowExW(Some(HWND_MESSAGE), None, WINDOW_CLASS, PCWSTR::null()).ok() }
+    unsafe { FindWindowW(WINDOW_CLASS, PCWSTR::null()).ok() }
 }
