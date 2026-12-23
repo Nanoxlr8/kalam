@@ -209,7 +209,7 @@ unsafe extern "system" fn on_message(hwnd: HWND, message: u32, wparam: WPARAM, l
         }
         _ if message == instance::message() => {
             if wparam.0 == 1 {
-                log!("asked to quit by the installer");
+                log!("asked to quit from outside: --quit");
                 // SAFETY: as above.
                 unsafe { PostQuitMessage(0) };
             } else {

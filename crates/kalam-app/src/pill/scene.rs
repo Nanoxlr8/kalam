@@ -114,9 +114,9 @@ impl Scene {
         } else {
             self.leaving = Some(before);
             self.shown.jump(0.0);
-            self.shown.to_after(1.0, 0.16, 0.05);
+            self.shown.aim_after(1.0, 0.16, 0.05);
             self.tick.jump(0.0);
-            self.tick.to_after(1.0, 0.26, 0.12);
+            self.tick.aim_after(1.0, 0.26, 0.12);
             self.point_at(None, false);
         }
         self.wave_alpha.to(f32::from(u8::from(self.view.wave.is_some())), 0.14);
@@ -427,7 +427,8 @@ impl Scene {
         let hidden = ((first - at) / LINE).clamp(0.0, 1.0);
         let result = if hidden > 0.0 {
             let old = palette.ink_2.mix(palette.ink, 1.0 - hidden);
-            let stops = [(first - 1.0, old.faded(1.0 - hidden)), (first + 7.0, old), (bottom - LINE * 0.9, palette.ink)];
+            let stops =
+                [(first - 1.0, old.faded(1.0 - hidden)), (first + 7.0, old), (bottom - LINE * 0.9, palette.ink)];
             canvas.draw_text_shaded(text, *x, at, stops)
         } else {
             canvas.draw_text(text, *x, at, palette.ink);

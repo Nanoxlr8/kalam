@@ -38,8 +38,11 @@ pub struct Clock {
 impl Clock {
     /// Posts `message` to `window`.
     pub fn new(window: HWND, message: u32) -> std::io::Result<Clock> {
-        let shared =
-            Arc::new(Shared { order: Mutex::new(Order::Sleep), changed: Condvar::new(), pending: AtomicBool::new(false) });
+        let shared = Arc::new(Shared {
+            order: Mutex::new(Order::Sleep),
+            changed: Condvar::new(),
+            pending: AtomicBool::new(false),
+        });
         let (theirs, window) = (shared.clone(), window.0 as isize);
         std::thread::Builder::new()
             .name("pill clock".into())

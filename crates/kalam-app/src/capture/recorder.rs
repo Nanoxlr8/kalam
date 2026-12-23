@@ -23,6 +23,8 @@ const BLUETOOTH_WAKE: Duration = ms(2000);
 const BLUETOOTH_TAIL: Duration = ms(150);
 /// Without sound for this long, in spite of reopening, the recording ends with what it has.
 const LOST: Duration = ms(2300);
+/// A cold microphone stays open this much longer, for the next recording that follows without a gap.
+const LINGER: Duration = ms(150);
 const REOPEN_PAUSE: Duration = ms(100);
 /// Much less sound than time passed: the stream is broken although it delivers.
 const RATE_WINDOW: Duration = ms(2000);
@@ -115,6 +117,7 @@ pub(super) struct Recorder<S: Source, E: FnMut(CaptureEvent)> {
     streams: u32,
     stream: Option<Stream>,
     reopen_at: Option<Instant>,
+    close_at: Option<Instant>,
     job: Option<Job>,
     /// The microphone being tested in the settings.
     testing: Option<Option<String>>,
@@ -138,6 +141,7 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
             streams: 0,
             stream: None,
             reopen_at: None,
+            close_at: None,
             job: None,
             testing: None,
             test_meter: LevelMeter::new(),
@@ -310,6 +314,7 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
             }
         }
         stream.sound = Some(now);
+        self.resting = false;
         if self.tone_until.is_some_and(|until| now < until) {
             self.tone.clean(&mut samples);
         } else {
@@ -357,12 +362,15 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
             Some(started) => started.sound + LOST,
             None => job.asked + START_LIMIT,
         });
-        [stream, job, self.reopen_at, self.job.as_ref().and_then(stop_at)].into_iter().flatten().min()
+        [stream, job, self.reopen_at, self.close_at, self.job.as_ref().and_then(stop_at)].into_iter().flatten().min()
     }
 
     pub(super) fn tick(&mut self, now: Instant) {
         if self.job.as_ref().and_then(stop_at).is_some_and(|at| at <= now) {
             self.finish();
+            self.close_at = Some(now + LINGER);
+        }
+        if self.close_at.is_some_and(|at| at <= now) {
             self.settle(now);
         }
         match &self.job {
@@ -422,6 +430,7 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
 
     /// Opens or closes, so that what is open is what is needed. A running recording keeps its stream.
     fn settle(&mut self, now: Instant) {
+        self.close_at = None;
         if self.job.as_ref().is_some_and(|job| job.started.is_some()) {
             return;
         }

@@ -27,6 +27,9 @@ const CLASS: PCWSTR = w!("Kalam.Window");
 const ICON: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
 /// Something is in the inbox.
 const WM_INBOX: u32 = WM_APP;
+/// A page that is hidden sends what was typed last. It gets this long before it is taken away.
+const LAST_WORDS: usize = 1;
+const LAST_WORDS_MS: u32 = 300;
 /// In units of 1/96 inch.
 const SIZE: (i32, i32) = (1100, 740);
 const MIN_SIZE: (i32, i32) = (720, 520);
@@ -244,6 +247,11 @@ impl Host {
                 }
             }
             WM_CLOSE => self.close(hwnd),
+            WM_TIMER if wparam.0 == LAST_WORDS => {
+                self.web.close();
+                // SAFETY: our own window, on its own thread.
+                let _ = unsafe { DestroyWindow(hwnd) };
+            }
             // SAFETY: ends the loop in `show_and_wait`.
             WM_DESTROY => unsafe { PostQuitMessage(0) },
             _ => return None,
@@ -290,9 +298,12 @@ impl Host {
         // From here on `MainWindow::open` starts a new one.
         *lock(&self.live) = None;
         (self.on_event)(WindowEvent::Closed(placement(hwnd)));
-        self.web.close();
+        self.web.resized(true);
         // SAFETY: our own window, on its own thread.
-        let _ = unsafe { DestroyWindow(hwnd) };
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            SetTimer(Some(hwnd), LAST_WORDS, LAST_WORDS_MS, None);
+        }
     }
 }
 

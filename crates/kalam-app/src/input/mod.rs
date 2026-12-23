@@ -48,7 +48,7 @@ pub enum InputEvent {
 pub enum KeyProblem {
     /// Another program owns it.
     InUse,
-    /// Windows keeps it (F12).
+    /// Windows keeps it (F12, Ctrl+Win+Space).
     Reserved,
     /// Would swallow a key people type with.
     TypesText,
@@ -128,9 +128,7 @@ impl InputThread {
             }
         }
         match hotkey.key {
-            Key::Vk(vk) if !thread::is_free(hotkey.mods, vk) => {
-                Some(if hotkey.mods == Mods::WIN { KeyProblem::Reserved } else { KeyProblem::InUse })
-            }
+            Key::Vk(vk) if !thread::is_free(hotkey.mods, vk) => Some(hotkey.refusal()),
             _ => None,
         }
     }

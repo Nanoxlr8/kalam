@@ -172,7 +172,15 @@ impl Sheet<'_> {
         self.look.lang.tip(id, recording, &self.look.key)
     }
 
-    fn symbol(&mut self, id: PillButton, icon: Icon, start: f32, middle: f32, colors: (Option<Color>, Color), tip: String) {
+    fn symbol(
+        &mut self,
+        id: PillButton,
+        icon: Icon,
+        start: f32,
+        middle: f32,
+        colors: (Option<Color>, Color),
+        tip: String,
+    ) {
         let area = Area::new(self.left(start, SYMBOL), middle - SYMBOL / 2.0, SYMBOL, SYMBOL);
         self.buttons.push(Button { id, area, fill: colors.0, tip });
         let size = if icon == Icon::Mic { 17.0 } else { 15.0 };
@@ -231,7 +239,11 @@ impl Sheet<'_> {
         } else {
             None
         };
-        let cap = if key.is_empty() { None } else { Some(self.canvas.text(&key, Style::Small, false, Fit::Within(110.0))?) };
+        let cap = if key.is_empty() {
+            None
+        } else {
+            Some(self.canvas.text(&key, Style::Small, false, Fit::Within(110.0))?)
+        };
 
         let after_mic = 4.0 + SYMBOL + 8.0;
         let cap_width = cap.as_ref().map_or(0.0, |t| t.width + 14.0);
@@ -293,7 +305,8 @@ impl Sheet<'_> {
         // The cell after it: what will happen where.
         let mode = if model.editing { lang.editing() } else { lang.mode(model.mode) };
         let mode = self.say(mode, Style::Body, Fit::OneLine)?;
-        let target = if model.target.is_empty() { None } else { Some(self.name(&model.target, Style::Label, 130.0)?) };
+        let target =
+            if model.target.is_empty() { None } else { Some(self.name(&model.target, Style::Label, 130.0)?) };
         let queued = if model.queued > 0 {
             Some(self.canvas.text(&format!("+{}", model.queued), Style::Small, false, Fit::OneLine)?)
         } else {
@@ -346,9 +359,7 @@ impl Sheet<'_> {
             self.put_icon(Icon::Warn, MARGIN, middle, 15.0, palette.amber);
             self.put(hint, MARGIN + 22.0, text_top + hint_height / 2.0, palette.amber);
         }
-        let live = words.map(|text| {
-            LiveWords { text, x: MARGIN, top: text_top + hint_height + between, lines }
-        });
+        let live = words.map(|text| LiveWords { text, x: MARGIN, top: text_top + hint_height + between, lines });
 
         let middle = row_top + ROW / 2.0;
         let tip = self.tip(PillButton::Cancel, true);
@@ -426,8 +437,7 @@ impl Sheet<'_> {
     /// Buttons with words, the most useful one first.
     fn choices(&mut self, facts: &Facts) -> Result<Vec<(PillButton, Text)>> {
         let lang = self.look.lang;
-        let about_keys =
-            matches!(facts.model.message, PillMessage::Fail(FailReason::NoApiKey | FailReason::BadApiKey));
+        let about_keys = matches!(facts.model.message, PillMessage::Fail(FailReason::NoApiKey | FailReason::BadApiKey));
         let mut choices = vec![];
         for &id in &facts.model.buttons {
             let label = match id {

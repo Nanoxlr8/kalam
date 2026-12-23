@@ -286,6 +286,16 @@ impl Hotkey {
         }
     }
 
+    /// Why Windows refused to give us this key. With the Win key it is nearly always Windows itself that uses it, such as
+    /// Ctrl+Win+Space for the keyboard language.
+    pub(super) fn refusal(self) -> KeyProblem {
+        if self.mods.has(Mods::WIN) {
+            KeyProblem::Reserved
+        } else {
+            KeyProblem::InUse
+        }
+    }
+
     /// Holding this key down types something, or would if a modifier were let go first.
     pub(super) fn repeats_text(self) -> bool {
         matches!(self.key, Key::Vk(vk) if types_text(vk))

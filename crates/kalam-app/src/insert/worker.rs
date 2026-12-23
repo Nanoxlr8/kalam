@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
-use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL};
+use windows::Win32::UI::Controls::{EM_EMPTYUNDOBUFFER, EM_REPLACESEL, EM_SETSEL};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_C, VK_DELETE, VK_F2, VK_Z};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -32,8 +32,9 @@ const PING: Duration = ms(60);
 const PING_EVERY: Duration = ms(100);
 /// The paste modifier stays down until the text was taken, but no longer than this.
 const HOLD_CHORD: Duration = ms(100);
-/// Time to look whether the text arrived before reporting it.
-const READING_BACK: Duration = ms(220);
+/// Time to look whether the text arrived before reporting it. Browsers show it to others a moment after they show it to the
+/// user. The reported time is that of the arrival, not of the proof.
+const READING_BACK: Duration = ms(500);
 /// Remote desktops need to tell the other side about the new clipboard before the paste key arrives.
 const FORWARDING: Duration = ms(250);
 const SAVING: Duration = ms(400);
@@ -610,6 +611,10 @@ impl Worker {
         let units: Vec<u16> = rules::with_crlf(text).encode_utf16().chain([0]).collect();
         let left = job.until.saturating_duration_since(Instant::now()).min(ms(800));
         self.may_go_on(job.id)?;
+        if !rules::is_rich_edit(class) {
+            // It remembers one step and adds neighbouring texts to it: Ctrl+Z would also take back what stood there before.
+            win32::ask(control, EM_EMPTYUNDOBUFFER, 0, 0, PING);
+        }
         // 1 = it can be undone.
         let taken = win32::ask(control, EM_REPLACESEL, 1, units.as_ptr() as isize, left).is_some();
         let at = Instant::now();

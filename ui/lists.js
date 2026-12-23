@@ -20,8 +20,16 @@
 
     make(now, saved) { return { uid: this.nextUid++, now: { ...now }, saved }; }
     tidy(item) { return Object.fromEntries(Object.keys(this.blank).map((name) => [name, item[name] ?? this.blank[name]])); }
-    dirty(row) { return !K.same(row.now, row.saved); }
-    problem(row) { return this.isValid(row.now, this.rows.filter((other) => other !== row).map((other) => other.now)); }
+    /** As the app stores it: no spaces around the first field. The row on screen keeps them, or it would be redrawn while typing. */
+    clean(row) { const [name] = Object.keys(this.blank); return { ...row.now, [name]: row.now[name].trim() }; }
+    dirty(row) { return !K.same(this.clean(row), row.saved); }
+    /** Row -> what is wrong with it, or ''. Worked out for all rows at once: with hundreds of them, comparing each to each is felt while typing. */
+    problems() {
+      const count = new Map();
+      const names = this.rows.map((row) => Object.values(this.clean(row))[0].toLowerCase());
+      for (const name of names) count.set(name, (count.get(name) || 0) + 1);
+      return new Map(this.rows.map((row, i) => [row, this.isValid(row.now, count.get(names[i]) > 1)]));
+    }
 
     /** Settings arrived. Rows the user is still editing keep their words. Returns true when the list looks different now. */
     accept(list, force = false) {
@@ -52,27 +60,28 @@
     }
 
     /** Sends every finished row; a row that is broken halfway keeps its last good version. */
-    commit(options, changed = this.rows.some((row) => this.dirty(row) && !this.problem(row))) {
-      K.remember(`draft.${this.key}`, this.rows.filter((row) => !row.saved && this.problem(row) && !K.same(row.now, this.blank)).map((row) => row.now));
+    commit(options, force = false) {
+      const problems = this.problems();
+      const changed = force || this.rows.some((row) => this.dirty(row) && !problems.get(row));
+      K.remember(`draft.${this.key}`, this.rows.filter((row) => !row.saved && problems.get(row) && !K.same(row.now, this.blank)).map((row) => row.now));
       if (!changed) return;
-      for (const row of this.rows) if (!this.problem(row)) row.saved = { ...row.now };
+      for (const row of this.rows) if (!problems.get(row)) row.saved = this.clean(row);
       K.save({ [this.key]: this.rows.filter((row) => row.saved).map((row) => row.saved) }, options);
     }
   }
 
   const need = (value) => value.trim() === '';
-  const taken = (name) => (now, others) => others.some((other) => other[name].trim().toLowerCase() === now[name].trim().toLowerCase());
 
   const lists = {};
   function editList(key) {
     if (!lists[key]) {
       lists[key] = {
-        snippets: () => new EditList('snippets', { trigger: '', text: '' }, (now, others) =>
-          (need(now.trigger) ? 'need_trigger' : need(now.text) ? 'need_text' : taken('trigger')(now, others) ? 'taken_trigger' : '')),
-        replacements: () => new EditList('replacements', { from: '', to: '' }, (now, others) =>
-          (need(now.from) ? 'need_from' : need(now.to) ? 'need_to' : taken('from')(now, others) ? 'taken_from' : '')),
-        app_rules: () => new EditList('app_rules', { exe: '', mode: null, method: null, style: '', private: false }, (now, others) =>
-          (need(now.exe) ? 'need_exe' : taken('exe')(now, others) ? 'taken_exe' : '')),
+        snippets: () => new EditList('snippets', { trigger: '', text: '' }, (now, taken) =>
+          (need(now.trigger) ? 'need_trigger' : need(now.text) ? 'need_text' : taken ? 'taken_trigger' : '')),
+        replacements: () => new EditList('replacements', { from: '', to: '' }, (now, taken) =>
+          (need(now.from) ? 'need_from' : need(now.to) ? 'need_to' : taken ? 'taken_from' : '')),
+        app_rules: () => new EditList('app_rules', { exe: '', mode: null, method: null, style: '', private: false }, (now, taken) =>
+          (need(now.exe) ? 'need_exe' : taken ? 'taken_exe' : '')),
       }[key]();
     }
     lists[key].accept(K.state.settings[key]);
@@ -88,13 +97,16 @@
     const send = K.typing(() => list.commit({ group: list.key }));
     ctx.cleanup(send.now);
 
-    function hintFor(row) {
-      const problem = list.problem(row);
+    function hintFor(row, problem) {
       if (!problem) return advise(row.now);
       return K.same(row.now, list.blank) ? '' : t(problem);
     }
     function refreshHints() {
-      for (const row of list.rows) { const view = shown.get(row.uid); if (view) view.hint.textContent = hintFor(row); }
+      for (const [row, problem] of list.problems()) {
+        const view = shown.get(row.uid);
+        const hint = hintFor(row, problem);
+        if (view && view.hint.textContent !== hint) view.hint.textContent = hint;
+      }
     }
     function rowView(row) {
       const hint = h('p', { class: 'field-hint', role: 'status' });

@@ -241,7 +241,9 @@ test('keyboard only: shortcuts to every page, search, and Tab reaches every cont
   await page.keyboard.type('unfinished');
   await page.keyboard.press('Control+Comma');
   await page.waitForSelector('.page-settings');
-  assert.ok((await page.setting('vocabulary')).includes('unfinished') || await page.evaluate(() => { window.K.goto('dictionary'); return document.querySelector('.chips input').value === 'unfinished'; }), 'a word being typed is not lost by a shortcut');
+  // A word being typed is not lost by a shortcut: it was added on the way out, or it still waits in its field.
+  await page.go('dictionary');
+  assert.equal(await page.evaluate(() => document.querySelector('.chips input').value === 'unfinished' || [...document.querySelectorAll('.chip bdi')].some((chip) => chip.textContent === 'unfinished')), true);
   await page.keyboard.press('Control+KeyF');
   await page.waitForSelector('.page-history');
   assert.equal(await page.evaluate(() => document.activeElement.matches('[data-search]')), true);
