@@ -82,11 +82,13 @@ pub fn save_ok(id: JobId, text: &str) -> SaveRow {
     SaveRow { id, status: Some(RowStatus::Ok), text: Some(text.into()), ..SaveRow::default() }
 }
 
-/// Is this text anywhere in the raw bytes of the files in the folder?
+/// Is this text anywhere in the raw bytes of the files in the folder? The "-shm" file holds page numbers only, and
+/// Windows does not let anyone read it while the database is open.
 pub fn contains_bytes(folder: &Path, text: &str) -> bool {
     std::fs::read_dir(folder).unwrap().any(|entry| {
         let path = entry.unwrap().path();
-        path.is_file() && std::fs::read(path).unwrap().windows(text.len()).any(|bytes| bytes == text.as_bytes())
+        let readable = path.is_file() && !path.to_string_lossy().ends_with("-shm");
+        readable && std::fs::read(path).unwrap().windows(text.len()).any(|bytes| bytes == text.as_bytes())
     })
 }
 

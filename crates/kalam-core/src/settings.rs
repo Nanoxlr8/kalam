@@ -151,7 +151,7 @@ impl Default for Settings {
             pill: PillMode::Always,
             pill_pos: None,
             sounds: true,
-            autostart: false,
+            autostart: true,
             onboarded: false,
             extra: Map::new(),
         }
@@ -516,6 +516,8 @@ mod tests {
         assert_eq!(s.settings.hotkey, "right ctrl");
         assert_eq!(s.api_key, None);
         assert!(!s.settings.onboarded, "nobody finished the setup without a key");
+        assert!(s.settings.autostart && Settings::default().autostart);
+        assert!(!from(json!({"version": 2, "autostart": false})).settings.autostart, "a choice is kept");
     }
 
     #[test]

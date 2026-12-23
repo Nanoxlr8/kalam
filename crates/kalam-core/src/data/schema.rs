@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS learned_limits(
 );
 CREATE INDEX IF NOT EXISTS history_stats ON history(status, ts, words, audio_secs);
 CREATE INDEX IF NOT EXISTS history_visible ON history(id) WHERE hidden = 0;
+CREATE INDEX IF NOT EXISTS history_open ON history(id) WHERE hidden = 0 AND status IN ('failed', 'pending');
 CREATE INDEX IF NOT EXISTS attempts_time ON attempts(ts);
 CREATE INDEX IF NOT EXISTS attempts_job ON attempts(job);
 ";
