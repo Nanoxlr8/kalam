@@ -20,6 +20,8 @@ const LOAD_LIMIT: Duration = Duration::from_secs(60);
 const SILENCE_LIMIT: Duration = Duration::from_secs(10);
 /// After two failures in a row nobody tries again for a while.
 const TIME_OUT: Duration = Duration::from_secs(60);
+/// A killed process is normally gone within milliseconds.
+const EXIT_LIMIT: Duration = Duration::from_secs(5);
 /// A whole clip is handed over in pieces of one second.
 const PIECE: usize = SAMPLE_RATE as usize;
 
@@ -465,8 +467,10 @@ impl Supervisor {
     }
 
     fn remove(&mut self) {
-        self.helper = None;
         self.fail_all(&LocalError::NotInstalled);
+        if let Some(helper) = self.helper.take() {
+            helper.process.end(EXIT_LIMIT);
+        }
         if let Some(installer) = &self.installer {
             installer.cancel();
             self.remove_next = true;

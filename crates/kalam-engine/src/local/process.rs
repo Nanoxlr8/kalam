@@ -9,6 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// Audio of a job, shared with whoever else keeps it.
 #[derive(Clone)]
@@ -84,6 +85,18 @@ impl Process {
 
     pub fn begin(&self, job: u64, lang: LocalLang, live: bool, start: u64) {
         self.say(ToHelper::Begin { job, lang, live, start });
+    }
+
+    /// Kills the process and waits until it is really gone: before that, Windows does not let go of its files.
+    /// Gives up after `limit`.
+    pub fn end(mut self, limit: Duration) {
+        let deadline = Instant::now() + limit;
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     /// Never blocks. When the writer is gone, so is the helper, and the reader says so.

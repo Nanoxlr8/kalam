@@ -15,7 +15,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -191,10 +191,17 @@ impl Installer {
 fn trial(config: &LocalConfig, dir: &Path, cancel: &Cancel) -> Result<(), String> {
     let program = config.helper_program().map_err(|e| e.to_string())?;
     let (tell, events) = channel();
-    let _helper = Process::start(&program, dir.to_path_buf(), move |event| {
+    let helper = Process::start(&program, dir.to_path_buf(), move |event| {
         let _ = tell.send(event);
     })
     .map_err(|e| format!("cannot start the helper: {e}"))?;
+    let result = trial_result(&events, cancel);
+    // The folder cannot be renamed while the helper has files in it open.
+    helper.end(Duration::from_secs(5));
+    result
+}
+
+fn trial_result(events: &Receiver<HelperEvent>, cancel: &Cancel) -> Result<(), String> {
     let deadline = Instant::now() + TRIAL_LIMIT;
     loop {
         cancel.check()?;
