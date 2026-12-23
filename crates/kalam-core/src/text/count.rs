@@ -16,6 +16,11 @@ fn is_word(chunk: &str) -> bool {
 pub fn normalize_for_search(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars().filter_map(fold) {
+        // Nearly every character is one of these.
+        if matches!(c, 'a'..='z' | '0'..='9' | 'ا'..='ي') {
+            out.push(c);
+            continue;
+        }
         if c.is_whitespace() || is_punctuation(c) {
             if !out.is_empty() && !out.ends_with(' ') {
                 out.push(' ');

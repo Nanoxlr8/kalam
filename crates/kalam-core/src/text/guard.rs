@@ -432,10 +432,10 @@ fn looped(words: &[String]) -> Option<String> {
 
 fn is_foreign(text: &str) -> bool {
     let (mut known, mut other) = (0, 0);
-    for c in text.chars().filter(|c| c.is_alphabetic()) {
+    for c in text.chars() {
         if is_arabic_letter(c) || is_latin_letter(c) {
             known += 1;
-        } else {
+        } else if !c.is_ascii() && c.is_alphabetic() {
             other += 1;
         }
     }
