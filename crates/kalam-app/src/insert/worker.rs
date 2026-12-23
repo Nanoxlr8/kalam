@@ -35,6 +35,13 @@ const HOLD_CHORD: Duration = ms(100);
 /// Time to look whether the text arrived before reporting it. Browsers show it to others a moment after they show it to the
 /// user. The reported time is that of the arrival, not of the proof.
 const READING_BACK: Duration = ms(500);
+/// Windows remembers that a key went down only until any program asks, so during a dictation we also look at the keys
+/// themselves. A finger stays on a key longer than this.
+const LOOK_AT_KEYS_EVERY: Duration = ms(25);
+/// Nobody is watched longer than this, should a dictation never end.
+const LONGEST_DICTATION: Duration = Duration::from_secs(20 * 60);
+/// Where the text cannot be read, it is taken back only this soon after it was typed: the keys are watched for that long.
+const CAN_BE_UNDONE: Duration = Duration::from_secs(60);
 /// Remote desktops need to tell the other side about the new clipboard before the paste key arrives.
 const FORWARDING: Duration = ms(250);
 const SAVING: Duration = ms(400);
@@ -149,6 +156,7 @@ struct Last {
     step: Step,
     /// The user has pressed keys since.
     touched: bool,
+    at: Instant,
 }
 
 /// The text was taken back from the clipboard while an app might still react to our paste key.
@@ -170,6 +178,8 @@ struct Worker {
     typing: Typing,
     /// The user pressed writing keys since the dictation began.
     typed: bool,
+    /// Until when the keys are looked at between tasks.
+    watch_until: Option<Instant>,
     linger: Option<Linger>,
 }
 
@@ -192,6 +202,7 @@ pub fn run(signals: Arc<Signals>, tasks: &Receiver<Task>, reply: impl Fn(Reply))
         last: None,
         typing: Typing::default(),
         typed: false,
+        watch_until: None,
         linger: None,
     };
     while !worker.signals.abandoned.load(Ordering::Relaxed) {
@@ -232,7 +243,12 @@ impl Worker {
 
     /// Between tasks: sleeps until something happens, and gives the clipboard back when an app that was stuck has moved on.
     fn idle(&mut self) {
-        let next = if self.linger.is_some() {
+        if self.watch_until.is_some_and(|until| Instant::now() >= until) {
+            self.watch_until = None;
+        }
+        let next = if self.watch_until.is_some() {
+            LOOK_AT_KEYS_EVERY
+        } else if self.linger.is_some() {
             PING_EVERY
         } else if self.clipboard.has_copy() {
             KEEP_COPY
@@ -242,6 +258,9 @@ impl Worker {
         };
         let mut woken = false;
         wait_until(&self.signals, Instant::now() + next, || std::mem::replace(&mut woken, true));
+        if self.watch_until.is_some() {
+            self.note_typing();
+        }
         self.clipboard.forget_old_copy(KEEP_COPY);
         self.tend_linger();
     }
@@ -305,6 +324,7 @@ impl Worker {
         self.note_typing();
         self.typing = Typing::watch();
         self.typed = false;
+        self.watch_until = Some(Instant::now() + LONGEST_DICTATION);
         let focus = win32::focus_now();
         // Classic edit controls take the text directly.
         if focus.control == 0 || !rules::is_edit_control(&win32::class_of(focus.control)) {
@@ -338,6 +358,7 @@ impl Worker {
         // What we pressed ourselves is not the user typing.
         self.typing = Typing::watch();
         self.typed = false;
+        self.watch_until = self.last.is_some().then(|| Instant::now() + CAN_BE_UNDONE);
         if self.signals.abandoned.load(Ordering::SeqCst) {
             return;
         }
@@ -567,6 +588,7 @@ impl Worker {
                         typed: text,
                         step: *step,
                         touched: false,
+                        at: Instant::now(),
                     });
                     return Ok(landed);
                 }
@@ -596,9 +618,10 @@ impl Worker {
         loop {
             match self.read_back(target, field) {
                 Some(now) if rules::landed(&now, field.before.as_deref(), text) => return true,
-                None => return false,
-                Some(_) if Instant::now() + wait >= until => return false,
-                Some(_) => self.pause(wait),
+                // Now and then a browser has no answer while it lays out the page.
+                None if !self.can_ask(target, field) => return false,
+                _ if Instant::now() + wait >= until => return false,
+                _ => self.pause(wait),
             }
             wait = (wait * 2).min(ms(40));
         }
@@ -830,7 +853,7 @@ impl Worker {
     /// For apps that hide their text. Only right after our own insert, with no key pressed since.
     fn undo(&mut self, job: &Job, target: &Target, field: &Field, old: &str) -> Result<(), HoldReason> {
         let ours = self.last.as_ref().filter(|last| {
-            !last.touched && !self.typed && last.window == target.hwnd && last.control == target.focus_hwnd && last.typed == old
+            !last.touched && !self.typed && last.at.elapsed() < CAN_BE_UNDONE && last.window == target.hwnd && last.control == target.focus_hwnd && last.typed == old
         });
         let Some(step) = ours.map(|last| last.step) else { return Err(HoldReason::Error) };
         if self.read_back(target, field).is_some_and(|now| !rules::is_before_caret(&now, old)) {

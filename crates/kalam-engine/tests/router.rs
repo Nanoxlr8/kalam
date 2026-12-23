@@ -139,15 +139,25 @@ fn a_minute_limit_ends_when_google_says() {
 
 #[test]
 fn a_retired_model_is_skipped_for_good() {
-    let rig = Rig::new(&["gemini"]);
-    rig.mock.live(LivePlan {
-        greeting: Greeting::Close(1008, "models/gemini-transcribe-live-1 is not found for API version v1beta".into()),
-        ..LivePlan::default()
-    });
-    rig.dictate(1, SMART).unwrap();
-    rig.mock.live(LivePlan::default());
-    let done = rig.dictate(2, SMART).unwrap();
-    assert_eq!((done.route.model.as_str(), done.route.live), ("gemini-3.5-transcribe-live", true));
+    const STAND_IN: &str = "gemini-3.5-transcribe-live";
+    // The refusal comes while the user talks, or after key-up.
+    for talks in [true, false] {
+        let rig = Rig::new(&["gemini"]);
+        rig.mock.live(LivePlan { greeting: Greeting::Retired(LIVE.into()), ..LivePlan::default() });
+        rig.begin(1, SMART);
+        if talks {
+            rig.talk(1, &speech(0.6));
+        } else {
+            rig.push(1, &speech(0.6));
+        }
+        rig.engine.finish(1, 0.6);
+        let first = rig.end_of(1).unwrap();
+        if talks {
+            assert_eq!((first.route.model.as_str(), first.route.live), (STAND_IN, true), "it takes over at once");
+        }
+        let second = rig.dictate(2, SMART).unwrap();
+        assert_eq!((second.route.model.as_str(), second.route.live), (STAND_IN, true));
+    }
 }
 
 #[test]
