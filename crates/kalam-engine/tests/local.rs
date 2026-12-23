@@ -478,25 +478,41 @@ fn real_clips() {
     let list: Vec<Value> = serde_json::from_slice(&std::fs::read(list).unwrap()).unwrap();
     let rig = Rig::real(|_| {});
     rig.dictate(0, &gym()).unwrap();
-    let (mut same, mut whole, mut audio, mut decode) = (0, 0, 0.0, 0.0);
+    let (mut same, mut letters, mut wrong, mut audio, mut decode) = (0, 0, 0, 0.0, 0.0);
     for (i, clip) in list.iter().enumerate() {
         let pcm = Arc::new(wav(Path::new(clip["wav"].as_str().unwrap())));
         let text = rig.engine.transcribe(i as u64 + 1, LocalOptions::default(), pcm).blocking_recv().unwrap().unwrap();
         audio += text.audio_secs;
         decode += text.decode_ms / 1000.0;
-        // The reference decodes every clip in one piece.
-        if text.phrases == 1 {
-            whole += 1;
-            if Some(text.text.as_str()) == clip["hyp"].as_str() {
-                same += 1;
-            } else {
-                println!("  got  {}\n  want {}", text.text, clip["hyp"]);
-            }
+        // The reference decodes the raw clip; we trim silence and cut at pauses first, so near-ties can fall either way.
+        let (got, want) = (plain(&text.text), plain(clip["hyp"].as_str().unwrap()));
+        same += usize::from(text.text == clip["hyp"].as_str().unwrap());
+        letters += want.len();
+        let distance = distance(&got, &want);
+        wrong += distance;
+        if distance > 0 {
+            println!("  got  {}\n  want {}", text.text, clip["hyp"]);
         }
     }
-    println!("{same} of {whole} undivided clips identical; RTF {:.3} over {audio:.0} s", decode / audio);
-    println!("helper memory now / peak: {:?} MB", memory(rig.pids()[0]));
-    assert!(same * 10 >= whole * 9);
+    println!("{same} of {} clips identical to the byte; {wrong} of {letters} letters differ", list.len());
+    println!("RTF {:.3} over {audio:.0} s; helper memory now / peak: {:?} MB", decode / audio, memory(rig.pids()[0]));
+    assert!(wrong * 100 <= letters * 3);
+}
+
+fn plain(text: &str) -> Vec<char> {
+    text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+fn distance(a: &[char], b: &[char]) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut corner = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.iter().enumerate() {
+            let best = (corner + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
+            corner = std::mem::replace(&mut row[j + 1], best);
+        }
+    }
+    row[b.len()]
 }
 
 /// Speaks two sentences in real time from a cold start and measures what is left to wait for at the end.
