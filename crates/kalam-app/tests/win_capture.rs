@@ -70,7 +70,8 @@ fn a_recording_works_or_fails_fast_with_the_reason() {
         let (at, last) = &events[events.len() - 1];
         let CaptureEvent::Ended { total_secs, peak, .. } = last else { panic!("{last:?}") };
         println!("over {:?} after the release: {total_secs} s, peak {peak}", *at - released);
-        assert!((1.0..1.6).contains(total_secs), "{total_secs}");
+        // Virtual devices hand over what they had buffered, up to half a second.
+        assert!((1.0..1.8).contains(total_secs), "{total_secs}");
         let frames = events.iter().filter(|(_, event)| matches!(event, CaptureEvent::Frame { .. })).count();
         assert_eq!(frames, (total_secs * 50.0).round() as usize);
         assert!(*at - released < Duration::from_millis(400));
