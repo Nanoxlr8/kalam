@@ -8,7 +8,8 @@ use kalam_core::{FailReason, HoldReason, Mode};
 const MIXED: &str = "ابعت الـ invoice للـ client النهارده وقوله إن الـ VAT اتحسب على المبلغ كله";
 const LONG: &str = "بص يا أحمد، الـ meeting بتاع بكرة اتأجل للساعة 3:30، فياريت تبعتلي الـ trial balance قبلها \
                     وتراجع الـ journal entries بتاعة شهر November عشان نلحق نقفل الـ month end في ميعاده";
-const ENGLISH: &str = "Please send the updated invoice to the client today, and let them know the VAT was calculated on \
+const ENGLISH: &str =
+    "Please send the updated invoice to the client today, and let them know the VAT was calculated on \
                        the full amount as we agreed in the last call";
 
 fn pose(phase: PillPhase) -> Pose {
@@ -70,7 +71,10 @@ fn poses() -> Vec<(&'static str, Pose)> {
         ("working words", says(Working, PillMessage::None, &talk).preview(LONG).with(|p| p.levels = vec![0.0; 60])),
         ("backup", says(Working, PillMessage::TryingBackup, &talk).with(|p| p.levels = vec![0.0; 30])),
         ("done", says(Done, PillMessage::Inserted { words: 12, ms: 420.0, verified: true }, &[Main])),
-        ("done sent", says(Done, PillMessage::Inserted { words: 3, ms: 1240.0, verified: false }, &[Main, UndoCleanup])),
+        (
+            "done sent",
+            says(Done, PillMessage::Inserted { words: 3, ms: 1240.0, verified: false }, &[Main, UndoCleanup]),
+        ),
         ("copied", says(Done, PillMessage::Copied, &[Main])),
         ("held", held(HoldReason::NoTextField, MIXED)),
         ("held long", held(HoldReason::ModifiersHeld, &LONG.repeat(3))),
