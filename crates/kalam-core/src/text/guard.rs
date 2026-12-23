@@ -343,8 +343,8 @@ fn meta_talk(plain: &str) -> Option<String> {
             "لا يوجد كلام مسموع", "لا يوجد كلام واضح",
         ])
     });
-    let start: String = plain.split(' ').take(20).collect::<Vec<_>>().join(" ");
-    PHRASES.iter().any(|p| has_phrase(&start, p)).then(|| "talks about itself or the recording".into())
+    let end = plain.match_indices(' ').nth(20).map_or(plain.len(), |(at, _)| at);
+    PHRASES.iter().any(|p| has_phrase(&plain[..end], p)).then(|| "talks about itself or the recording".into())
 }
 
 fn has_phrase(text: &str, phrase: &str) -> bool {
@@ -417,8 +417,17 @@ fn looped(words: &[String]) -> Option<String> {
             }
         }
     }
-    let stuck = ids.keys().any(|w| w.chars().count() > 60 && w.chars().collect::<HashSet<_>>().len() <= 3);
-    stuck.then(|| "repeats one letter".into())
+    let is_stuck = |word: &str| {
+        let mut letters = vec![];
+        word.chars().count() > 60
+            && word.chars().all(|c| {
+                if !letters.contains(&c) {
+                    letters.push(c);
+                }
+                letters.len() <= 3
+            })
+    };
+    ids.keys().any(|w| is_stuck(w)).then(|| "repeats one letter".into())
 }
 
 fn is_foreign(text: &str) -> bool {

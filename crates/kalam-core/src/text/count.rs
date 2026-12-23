@@ -25,7 +25,7 @@ pub fn normalize_for_search(text: &str) -> String {
         match c {
             'ؤ' => out.push('و'),
             'ئ' => out.push('ي'),
-            _ => out.extend(c.to_lowercase().map(without_accent)),
+            _ => out.push(without_accent(lower(c))),
         }
     }
     out.truncate(out.trim_end().len());

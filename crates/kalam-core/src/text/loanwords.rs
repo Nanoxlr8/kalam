@@ -4,7 +4,7 @@
 use super::arabic::{clitics, Clitic};
 use super::chars::*;
 use super::lexicon::{Kind, LEXICON};
-use super::tokens::{technical_spans, word_spans, Inside, Span};
+use super::tokens::{word_spans, Span, Starts, Technical};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -13,6 +13,8 @@ const MIN_STEM_AFTER_LETTER: usize = 4;
 /// Real words that differ from a loanword only by their hamza: "the laziest", "he got addicted".
 const LOOKALIKES: [&str; 2] = ["أكسل", "أدمن"];
 const LONGEST_PHRASE: usize = 4;
+/// Bytes. Nothing in the lexicon comes near it, and a stuck key can make a word of any length.
+const LONGEST_WORD: usize = 80;
 
 struct Entry {
     latin: &'static str,
@@ -24,42 +26,46 @@ struct Lexicon {
     entries: HashMap<String, Entry>,
     /// First words of the entries that have several.
     phrase_starts: HashSet<String>,
+    starts: Starts,
 }
 
 static INDEX: LazyLock<Lexicon> = LazyLock::new(|| {
     let mut entries = HashMap::new();
     let mut phrase_starts = HashSet::new();
+    let mut starts = Starts::default();
     for (latin, kind, spellings) in LEXICON {
         for spelling in spellings.split('|') {
             let words: Vec<String> = spelling.split(' ').map(fold_loan).collect();
+            starts.add(&words[0]);
             if words.len() > 1 {
                 phrase_starts.insert(words[0].clone());
             }
             entries.insert(words.join(" "), Entry { latin, kind: *kind });
         }
     }
-    Lexicon { entries, phrase_starts }
+    Lexicon { entries, phrase_starts, starts }
 });
 
 /// Stricter than the general folding: only a leading hamza is dropped, so "بالإنس" can never become "بالانس" (balance).
 /// Letters borrowed from Persian are how careful writers spell the English sound.
 fn fold_loan(word: &str) -> String {
-    let mut out = String::with_capacity(word.len());
-    for c in word.chars() {
+    loan_letters(word).collect()
+}
+
+fn loan_letters(word: &str) -> impl Iterator<Item = char> + '_ {
+    let mut first = true;
+    word.chars().filter_map(move |c| {
         let c = match c {
-            'أ' | 'إ' | 'آ' if out.is_empty() => 'ا',
+            'أ' | 'إ' | 'آ' if first => 'ا',
             'أ' | 'إ' | 'آ' | 'ة' => c,
             'چ' | 'گ' | 'ژ' => 'ج',
             'ڤ' | 'ۏ' => 'ف',
             'پ' => 'ب',
-            _ => match fold(c) {
-                Some(c) => c,
-                None => continue,
-            },
+            _ => fold(c)?,
         };
-        out.push(c);
-    }
-    out
+        first = false;
+        Some(c)
+    })
 }
 
 /// What the user spelled in Arabic letters on purpose, so it stays that way.
@@ -72,8 +78,9 @@ impl Naturalised {
         for text in texts.filter(|t| has_arabic(t)) {
             for span in word_spans(text) {
                 let word = &text[span];
-                keep.insert(fold_loan(word));
-                keep.extend(clitics(word).map(|(_, rest)| fold_loan(rest)));
+                let stems = std::iter::once(word).chain(clitics(word).map(|(_, rest)| rest));
+                // Only what could be taken for a loanword needs protection.
+                keep.extend(stems.filter(|stem| INDEX.starts.any_with(loan_letters(stem))).map(fold_loan));
             }
         }
         Naturalised(keep)
@@ -104,6 +111,9 @@ fn find(text: &str, spans: &[Span], keep: &Naturalised) -> Option<Match> {
 }
 
 fn find_stem(clitic: Option<Clitic>, first: &str, text: &str, spans: &[Span], keep: &Naturalised) -> Option<Match> {
+    if first.len() > LONGEST_WORD || !INDEX.starts.any_with(loan_letters(first)) {
+        return None;
+    }
     let stem = fold_loan(first);
     let with_article = clitic.is_some_and(|c| c.has_article());
     let readable = match clitic {
@@ -169,12 +179,11 @@ pub(super) fn latinize(text: &str, keep: &Naturalised, spelling_of: impl Fn(&str
         return text.to_string();
     }
     let spans = word_spans(text);
-    let technical = technical_spans(text);
-    let mut inside = Inside::new(&technical);
+    let technical = Technical::new(text);
     let mut out = String::with_capacity(text.len());
     let (mut copied, mut i) = (0, 0);
     while i < spans.len() {
-        let found = if inside.contains(spans[i].start) { None } else { find(text, &spans[i..], keep) };
+        let found = find(text, &spans[i..], keep).filter(|_| !technical.contains(spans[i].start));
         let Some(found) = found else {
             i += 1;
             continue;
@@ -295,6 +304,8 @@ mod tests {
                 }
             }
         }
+        // The quick check on the first three letters has to see the whole stem, not the start of "ات".
+        assert!(seen.keys().all(|k| k.contains(' ') || k.chars().count() >= 3));
         assert!(LEXICON.len() >= 400, "{} entries", LEXICON.len());
     }
 

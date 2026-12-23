@@ -36,12 +36,20 @@ pub(super) fn is_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '\u{2019}' | '\u{02BC}')
 }
 
+/// Asked for every character of every pass, so the two scripts we expect are answered without the Unicode tables.
+#[inline]
 pub(super) fn starts_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == TATWEEL
+    match c {
+        '\0'..='\u{7F}' => c.is_ascii_alphanumeric() || c == '_',
+        // The Arabic letters, tatweel among them.
+        '\u{0620}'..='\u{064A}' => true,
+        _ => c.is_alphanumeric(),
+    }
 }
 
+#[inline]
 pub(super) fn continues_word(c: char) -> bool {
-    starts_word(c) || is_mark(c) || is_joiner(c)
+    starts_word(c) || (!c.is_ascii() && (is_mark(c) || is_joiner(c)))
 }
 
 /// Ends a sentence. The ellipsis is left out on purpose: people trail off in the middle of one.
@@ -73,15 +81,26 @@ pub(super) fn is_phrase_punctuation(c: char) -> bool {
 
 /// Letters people and engines spell differently for the same word: أإآٱ->ا, ة->ه, ى->ي, Persian forms, Arabic digits.
 /// `None` = the character does not count when comparing (tashkeel, tatweel, joiners, direction marks).
+#[inline]
 pub(super) fn fold(c: char) -> Option<char> {
+    match c {
+        '\0'..='\u{7F}' => Some(c),
+        'أ' | 'إ' | 'آ' => Some('ا'),
+        'ة' => Some('ه'),
+        'ى' => Some('ي'),
+        TATWEEL => None,
+        'ء'..='ي' => Some(c),
+        _ => fold_rare(c),
+    }
+}
+
+fn fold_rare(c: char) -> Option<char> {
     if is_mark(c) || is_joiner(c) || is_direction_mark(c) {
         return None;
     }
     Some(match c {
-        TATWEEL => return None,
-        'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
-        'ة' => 'ه',
-        'ى' | 'ی' => 'ي',
+        'ٱ' => 'ا',
+        'ی' => 'ي',
         'ک' => 'ك',
         '٠'..='٩' => char::from(b'0' + (c as u32 - '٠' as u32) as u8),
         '۰'..='۹' => char::from(b'0' + (c as u32 - '۰' as u32) as u8),
@@ -98,8 +117,15 @@ pub(super) fn folded(text: &str) -> String {
 }
 
 pub(super) fn fold_into(out: &mut String, text: &str) {
-    for c in text.chars().filter_map(fold) {
-        out.extend(c.to_lowercase());
+    out.extend(text.chars().filter_map(fold).map(lower));
+}
+
+/// Lower case, one letter for one letter: "İ" is plain "i".
+pub(super) fn lower(c: char) -> char {
+    match c {
+        '\0'..='\u{7F}' => c.to_ascii_lowercase(),
+        '\u{0600}'..='\u{06FF}' => c,
+        _ => c.to_lowercase().next().unwrap_or(c),
     }
 }
 

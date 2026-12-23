@@ -206,7 +206,7 @@ fn time_all(length: usize) -> Vec<(&'static str, Duration)> {
     for (name, text) in worst_cases(length) {
         let field = Field { before: Some(text.clone()), after: Some(text.clone()), ..Field::default() };
         let run = |work: &dyn Fn()| {
-            let best = (0..3).map(|_| { let start = Instant::now(); work(); start.elapsed() }).min().unwrap_or_default();
+            let best = (0..8).map(|_| { let start = Instant::now(); work(); start.elapsed() }).min().unwrap_or_default();
             if std::env::var_os("KALAM_TEXT_TIMES").is_some() {
                 println!("{length:>7} {name:<18} {best:?}");
             }

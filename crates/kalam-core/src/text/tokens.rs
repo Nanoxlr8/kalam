@@ -1,5 +1,6 @@
 //! Splits text into words. Everything between two words is a "gap" and is always copied as it is.
 use super::chars::*;
+use std::cell::Cell;
 use std::ops::Range;
 
 pub(super) type Span = Range<usize>;
@@ -27,12 +28,49 @@ pub(super) fn word_spans(text: &str) -> Vec<Span> {
     spans
 }
 
+/// Remembers how a list of phrases begins. Nearly every word of a text is turned away here, before anything is allocated.
+/// A bit per three letters: "no" is certain, "yes" only means that it is worth looking.
+pub(super) struct Starts(Vec<u64>);
+
+impl Default for Starts {
+    fn default() -> Self {
+        Starts(vec![0; 1 << 10])
+    }
+}
+
+impl Starts {
+    /// `key` in the folded form that is compared.
+    pub fn add(&mut self, key: &str) {
+        let mut start = ['\0'; 3];
+        for (slot, c) in key.chars().take(3).enumerate() {
+            start[slot] = c;
+            let (word, bit) = Self::place(start);
+            self.0[word] |= bit;
+        }
+    }
+
+    /// Whether some phrase may begin with the first three of these letters. `letters` is folded the same way.
+    pub fn any_with(&self, letters: impl Iterator<Item = char>) -> bool {
+        let mut start = ['\0'; 3];
+        for (slot, c) in start.iter_mut().zip(letters) {
+            *slot = c;
+        }
+        let (word, bit) = Self::place(start);
+        self.0[word] & bit != 0
+    }
+
+    fn place(start: [char; 3]) -> (usize, u64) {
+        let hash = start.iter().fold(0u32, |hash, c| (hash ^ *c as u32).wrapping_mul(0x9E37_79B1).rotate_left(15));
+        ((hash >> 22) as usize, 1 << (hash >> 16 & 63))
+    }
+}
+
 /// Web addresses, e-mails, paths and file names: words inside them are not prose and must not be rewritten.
 pub(super) fn is_technical(chunk: &str) -> bool {
-    let chunk = chunk.trim_matches(|c: char| is_phrase_punctuation(c) || matches!(c, '(' | ')' | '"' | '«' | '»'));
-    if !chunk.contains(['.', '/', '\\', '@', ':', '#']) {
+    if !chunk.bytes().any(|b| matches!(b, b'.' | b'/' | b'\\' | b'@' | b':' | b'#')) {
         return false;
     }
+    let chunk = chunk.trim_matches(|c: char| is_phrase_punctuation(c) || matches!(c, '(' | ')' | '"' | '«' | '»'));
     chunk.contains("://")
         || chunk.contains('\\')
         || chunk.starts_with(['/', '#', '@', '~'])
@@ -57,38 +95,29 @@ fn has_known_ending(chunk: &str) -> bool {
     !name.is_empty() && ending.len() <= 5 && ENDINGS.contains(&ending.to_ascii_lowercase().as_str())
 }
 
-/// Byte ranges of the technical chunks, in order.
-pub(super) fn technical_spans(text: &str) -> Vec<Span> {
-    let mut spans = vec![];
-    let mut start = None;
-    for (at, c) in text.char_indices().chain([(text.len(), ' ')]) {
-        match (c.is_whitespace(), start) {
-            (true, Some(from)) => {
-                if is_technical(&text[from..at]) {
-                    spans.push(from..at);
-                }
-                start = None;
-            }
-            (false, None) => start = Some(at),
-            _ => {}
+/// Answers "is this byte part of an address, a path or a file name". Meant to be asked from left to right: the last answer is
+/// kept, so a text without a single space is still read only once.
+pub(super) struct Technical<'t> {
+    text: &'t str,
+    last: Cell<(usize, usize, bool)>,
+}
+
+impl<'t> Technical<'t> {
+    pub fn new(text: &'t str) -> Self {
+        Technical { text, last: Cell::new((0, 0, false)) }
+    }
+
+    pub fn contains(&self, at: usize) -> bool {
+        let (start, end, answer) = self.last.get();
+        if (start..end).contains(&at) {
+            return answer;
         }
-    }
-    spans
-}
-
-/// Answers "is this byte inside one of the ranges" for positions asked in increasing order.
-pub(super) struct Inside<'a> {
-    spans: std::iter::Peekable<std::slice::Iter<'a, Span>>,
-}
-
-impl<'a> Inside<'a> {
-    pub fn new(spans: &'a [Span]) -> Self {
-        Inside { spans: spans.iter().peekable() }
-    }
-
-    pub fn contains(&mut self, at: usize) -> bool {
-        while self.spans.next_if(|s| s.end <= at).is_some() {}
-        self.spans.peek().is_some_and(|s| s.start <= at)
+        let floor = if at >= end { end } else { 0 };
+        let start = self.text[floor..at].rfind(char::is_whitespace).map_or(floor, |space| floor + space);
+        let end = self.text[at..].find(char::is_whitespace).map_or(self.text.len(), |space| at + space);
+        let answer = is_technical(self.text[start..end].trim_start());
+        self.last.set((start, end, answer));
+        answer
     }
 }
 
@@ -123,10 +152,33 @@ mod tests {
     }
 
     #[test]
-    fn inside_walks_forward() {
-        let spans = [2..4, 8..10];
-        let mut inside = Inside::new(&spans);
-        let hits: Vec<usize> = (0..12).filter(|at| inside.contains(*at)).collect();
-        assert_eq!(hits, [2, 3, 8, 9]);
+    fn starts_let_every_beginning_of_a_phrase_through() {
+        let mut starts = Starts::default();
+        starts.add("email");
+        starts.add("كب");
+        let any = |word: &str| starts.any_with(word.chars());
+        for word in ["e", "em", "ema", "emails", "emaciated", "ك", "كب"] {
+            assert!(any(word), "{word}");
+        }
+        for word in ["", "m", "el", "emu", "كبش", "ب"] {
+            assert!(!any(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn technical_places_are_found_from_any_position() {
+        let text = "شوف https://a.com/x، و report.pdf هنا";
+        let technical = Technical::new(text);
+        let inside = |at: &usize| technical.contains(*at);
+        let places: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        let expected = |at: usize| !text[at..].starts_with(' ') && ["https", "report"].iter().any(|w| {
+            let from = text.find(w).unwrap();
+            (from..from + text[from..].find(' ').unwrap()).contains(&at)
+        });
+        for order in [places.clone(), places.iter().rev().copied().collect()] {
+            for at in order.iter().filter(|at| !text[**at..].starts_with(' ')) {
+                assert_eq!(inside(at), expected(*at), "{at}");
+            }
+        }
     }
 }
