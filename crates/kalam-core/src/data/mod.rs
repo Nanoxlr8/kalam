@@ -4,13 +4,27 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub mod attempts;
 pub mod audio_store;
 pub mod days;
 pub mod files;
+pub mod history;
+pub mod limits;
+pub mod models;
 pub mod opus;
+mod schema;
+mod search;
 pub mod secrets;
+pub mod stats;
+mod store;
 #[cfg(test)]
 pub(crate) mod testing;
+
+pub use attempts::{AttemptEnd, AttemptStatus};
+pub use history::{count_words, Filter, History, ListQuery, Page};
+pub use limits::ModelLimits;
+pub use stats::{HomeStats, Period, UsageStats};
+pub use store::{Opened, Store};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -71,6 +85,29 @@ pub enum RowStatus {
     Empty,
     Failed,
     Cancelled,
+}
+
+impl RowStatus {
+    /// As stored in the database and sent to the page.
+    pub fn name(self) -> &'static str {
+        match self {
+            RowStatus::Pending => "pending",
+            RowStatus::Ok => "ok",
+            RowStatus::Empty => "empty",
+            RowStatus::Failed => "failed",
+            RowStatus::Cancelled => "cancelled",
+        }
+    }
+
+    fn from_name(name: &str) -> RowStatus {
+        match name {
+            "pending" => RowStatus::Pending,
+            "ok" => RowStatus::Ok,
+            "empty" => RowStatus::Empty,
+            "cancelled" => RowStatus::Cancelled,
+            _ => RowStatus::Failed,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

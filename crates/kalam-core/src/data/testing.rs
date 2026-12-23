@@ -1,6 +1,8 @@
 //! Helpers shared by the tests of this module.
 use super::secrets::Protector;
-use super::{Error, Result};
+use super::{Error, Result, RowStatus};
+use crate::orchestrator::SaveRow;
+use crate::types::JobId;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -74,4 +76,51 @@ pub fn speech(secs: f32) -> Vec<i16> {
             ((voice * syllable * 0.25 + hiss) * 20_000.0) as i16
         })
         .collect()
+}
+
+pub fn save_ok(id: JobId, text: &str) -> SaveRow {
+    SaveRow { id, status: Some(RowStatus::Ok), text: Some(text.into()), ..SaveRow::default() }
+}
+
+/// Is this text anywhere in the raw bytes of the files in the folder?
+pub fn contains_bytes(folder: &Path, text: &str) -> bool {
+    std::fs::read_dir(folder).unwrap().any(|entry| {
+        let path = entry.unwrap().path();
+        path.is_file() && std::fs::read(path).unwrap().windows(text.len()).any(|bytes| bytes == text.as_bytes())
+    })
+}
+
+/// A database exactly as Kalam 1 made it, with one row of each kind. `ts` is the time of the first.
+pub fn v1_database(path: &Path, ts: f64) {
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS requests(
+            id INTEGER PRIMARY KEY, ts REAL, model TEXT, mode TEXT, status TEXT, error TEXT,
+            rec_sec REAL, audio_sec REAL, audio_tokens INTEGER, text_tokens INTEGER, out_tokens INTEGER,
+            encode_ms REAL, ttft_ms REAL, api_ms REAL, paste_ms REAL, total_ms REAL,
+            words INTEGER, app TEXT, text TEXT)",
+    )
+    .unwrap();
+    let lite = "gemini-3.5-flash-lite";
+    let other = "gemini-3.1-flash-lite";
+    let rows = [
+        (lite, "ok", None, 4, Some("بكره عندنا الـ meeting")),
+        (lite, "ok", None, 30, None), // deleted by the user
+        (lite, "empty", None, 0, None),
+        (lite, "rate_limited", Some("429: quota"), 0, None),
+        (lite, "hedged", None, 0, None),
+        (lite, "error", Some("503: overloaded"), 0, None),
+        (other, "error", Some("404: gone"), 0, None),
+        (lite, "ok", None, 2, Some("  تمام شكرا\n")),
+    ];
+    for (i, (model, status, error, words, text)) in rows.into_iter().enumerate() {
+        let app = if i == 0 { "WhatsApp.exe" } else { "notepad.exe" };
+        db.execute(
+            "INSERT INTO requests(ts, model, mode, status, error, rec_sec, audio_sec, audio_tokens, text_tokens, out_tokens,
+             encode_ms, ttft_ms, api_ms, paste_ms, total_ms, words, app, text)
+             VALUES(?1, ?2, 'rewrite', ?3, ?4, 5.6, 5.5, 170, 800, 12, 20, 900, 1600, 45, 1700, ?5, ?6, ?7)",
+            rusqlite::params![ts + i as f64, model, status, error, words, app, text],
+        )
+        .unwrap();
+    }
 }
