@@ -127,7 +127,7 @@ mod gui {
             assert_eq!((place.field.state, place.field.before.as_deref()), (FieldState::Editable, Some("")));
         }
         {
-            let _program = launch(Command::new("conhost.exe").args(["cmd.exe", "/k"]), w!("ConsoleWindowClass"));
+            let _program = launch_from_shell("conhost.exe", "cmd.exe /k", w!("ConsoleWindowClass"));
             let place = kalam.talk();
             assert_eq!(place.target.kind, AppKind::Terminal, "{:?}", place.target);
         }

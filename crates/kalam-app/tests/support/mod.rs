@@ -546,6 +546,7 @@ pub fn helper_main() {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if role == "target" {
+            let _ = LoadKeyboardLayoutW(w!("00000409"), KLF_ACTIVATE);
             register(w!("KalamDrawn"), drawn);
             register(w!("KalamTarget"), target);
             let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
@@ -638,20 +639,23 @@ pub fn temp_folder(name: &str) -> std::path::PathBuf {
 
 /// A program with the class of its window; closed with everything it started.
 pub struct Program {
-    child: Child,
+    child: Option<Child>,
     pub window: isize,
 }
 
 impl Drop for Program {
     fn drop(&mut self) {
-        let pid = self.child.id().to_string();
-        let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid]).output();
+        if let Some(child) = &self.child {
+            let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &child.id().to_string()]).output();
+        }
         // Edge hands over to a process that is not a child any more.
         let owner = win32::owner_of(self.window).1;
         if owner != 0 && owner != std::process::id() {
             let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &owner.to_string()]).output();
         }
-        let _ = self.child.wait();
+        if let Some(child) = &mut self.child {
+            let _ = child.wait();
+        }
     }
 }
 
@@ -667,8 +671,22 @@ fn windows_of(class: PCWSTR) -> Vec<isize> {
 }
 
 pub fn launch(command: &mut Command, class: PCWSTR) -> Program {
+    wait_for_window(class, || Some(command.spawn().unwrap()))
+}
+
+/// As if started from the Start menu: with a console of its own and no pipes to ours.
+pub fn launch_from_shell(exe: &str, arguments: &str, class: PCWSTR) -> Program {
+    wait_for_window(class, || {
+        let (exe, arguments) = (HSTRING::from(exe), HSTRING::from(arguments));
+        let started = unsafe { windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &exe, &arguments, None, SW_SHOWNORMAL) };
+        assert!(started.0 as usize > 32, "cannot start {exe}");
+        None
+    })
+}
+
+fn wait_for_window(class: PCWSTR, start: impl FnOnce() -> Option<Child>) -> Program {
     let before = windows_of(class);
-    let mut program = Program { child: command.spawn().unwrap(), window: 0 };
+    let mut program = Program { child: start(), window: 0 };
     wait_for("the program's window", ms(40_000), || {
         program.window = windows_of(class).into_iter().find(|window| !before.contains(window)).unwrap_or(0);
         program.window != 0

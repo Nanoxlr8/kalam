@@ -8,6 +8,8 @@
   K.button = (label, onclick, { kind = '', iconName } = {}) =>
     h('button', { type: 'button', class: `btn ${kind}`.trim(), onclick }, iconName && icon(iconName), h('span', null, label));
 
+  K.link = (label, onclick) => h('button', { type: 'button', class: 'link', onclick }, label);
+
   K.iconButton = (iconName, label, onclick, props = {}) =>
     h('button', { type: 'button', class: 'ghost icon-only', 'aria-label': label, title: label, onclick, ...props }, icon(iconName));
 
@@ -160,6 +162,8 @@
 
   K.empty = (iconName, title, text, ...actions) => h('div', { class: 'empty' }, icon(iconName), h('h2', null, title),
     h('p', null, text), actions.some(Boolean) && h('div', { class: 'empty-actions' }, actions));
+
+  K.figure = (value, label) => h('div', { class: 'small-figure' }, h('b', { class: 'num' }, value), h('span', null, label));
 
   /** What a page shows when the app did not answer. */
   K.failed = (error, retry) => K.empty('warn', t('load_failed'), error.message, retry && K.button(t('try_again'), retry, { iconName: 'retry' }));

@@ -32,8 +32,9 @@ const PING: Duration = ms(60);
 const PING_EVERY: Duration = ms(100);
 /// The paste modifier stays down until the text was taken, but no longer than this.
 const HOLD_CHORD: Duration = ms(100);
-/// Time to look whether the text arrived before reporting it.
-const READING_BACK: Duration = ms(220);
+/// Time to look whether the text arrived before reporting it. Browsers show it to others a moment after they show it to the
+/// user. The reported time is that of the arrival, not of the proof.
+const READING_BACK: Duration = ms(500);
 /// Remote desktops need to tell the other side about the new clipboard before the paste key arrives.
 const FORWARDING: Duration = ms(250);
 const SAVING: Duration = ms(400);

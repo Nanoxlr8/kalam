@@ -171,14 +171,13 @@
 
   function todayCard(stats) {
     const { today, days, streak_days: streak } = stats;
-    const figure = (value, label) => h('div', { class: 'small-figure' }, h('b', { class: 'num' }, value), h('span', null, label));
     return [
       h('div', { class: 'card-head' }, h('h2', null, t('today')),
         stats.total.words > 0 && h('span', { class: 'quiet' }, t('total_so_far', { words: t('n_words', { n: stats.total.words }), time: K.span(stats.total.saved_secs) }))),
       h('div', { class: 'figures' },
-        figure(K.num(today.words), t('words', { n: today.words })),
-        figure(K.span(today.saved_secs), t('time_saved')),
-        figure(K.num(streak), t('streak', { n: streak }))),
+        K.figure(K.num(today.words), t('words', { n: today.words })),
+        K.figure(K.span(today.saved_secs), t('time_saved')),
+        K.figure(K.num(streak), t('streak', { n: streak }))),
       K.dayBars(days),
     ];
   }
