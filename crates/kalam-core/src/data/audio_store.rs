@@ -1,6 +1,7 @@
 //! Every recording, on disk while it is still being spoken: `audio/<job id>.ogg`.
 //! Pages of one second are appended as they fill up, so a crash costs at most the last second.
-use super::files::remove_if_there;
+use super::files::{read, remove_if_there};
+use super::history::MAX_ID;
 use super::opus::{self, StreamEncoder};
 use super::{unix_time, Error, Result};
 use crate::types::JobId;
@@ -130,7 +131,7 @@ impl AudioStore {
         if !self.has(id) {
             return Err(Error::NotFound);
         }
-        Ok(fs::read(self.path(id))?)
+        Ok(read(&self.path(id))?)
     }
 
     fn path(&self, id: JobId) -> PathBuf {
@@ -162,7 +163,7 @@ fn job_id(path: &Path) -> Option<JobId> {
     if path.extension()? != "ogg" {
         return None;
     }
-    path.file_stem()?.to_str()?.parse().ok()
+    path.file_stem()?.to_str()?.parse().ok().filter(|id| (1..MAX_ID).contains(id))
 }
 
 /// Which recordings may go: older than `days`, then the oldest ones until the rest fits in `max_bytes`.
@@ -276,7 +277,7 @@ mod tests {
     #[test]
     fn foreign_files_in_the_folder_are_ignored() {
         let dir = TempDir::new();
-        for name in ["notes.txt", "x.ogg", "-3.ogg", "7.ogg.tmp", "99999999999999999999999.ogg", "8.ogg"] {
+        for name in ["notes.txt", "x.ogg", "-3.ogg", "7.ogg.tmp", "99999999999999999999999.ogg", "18446744073709551615.ogg", "0.ogg", "8.ogg"] {
             std::fs::write(dir.join(name), b"?").unwrap();
         }
         assert_eq!(AudioStore::open(dir.path()).unwrap().ids(), [8]);

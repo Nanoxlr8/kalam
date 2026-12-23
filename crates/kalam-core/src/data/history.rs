@@ -63,20 +63,22 @@ impl History {
 
     /// The highest id in use, 0 for a new database.
     pub fn last_id(&self) -> Result<JobId> {
-        let sql = "SELECT max(coalesce((SELECT max(id) FROM history WHERE id <= ?1), 0),
-                              coalesce((SELECT max(job) FROM attempts WHERE job <= ?1), 0))";
+        let sql = "SELECT max(coalesce((SELECT max(id) FROM history WHERE id < ?1), 0),
+                              coalesce((SELECT max(job) FROM attempts WHERE job < ?1), 0))";
         let id: i64 = self.db.query_row(sql, [MAX_ID as i64], |row| row.get(0))?;
         Ok(id.max(0) as JobId)
     }
 
     /// Creates the row or updates the known fields. With `keep_text` off nothing that was said reaches the disk: the row
-    /// stays, without words, until the text is delivered.
-    pub fn merge(&mut self, save: &SaveRow, now: f64, keep_text: bool) -> Result<HistoryRow> {
+    /// stays, without words, until the text is delivered. None = the user deleted this row in the meantime; only its
+    /// numbers are saved and there is nothing to show.
+    pub fn merge(&mut self, save: &SaveRow, now: f64, keep_text: bool) -> Result<Option<HistoryRow>> {
         let id = db_id(save.id)?;
         let tx = self.db.transaction()?;
         let Stored { mut row, mut hidden } =
             read(&tx, id)?.unwrap_or_else(|| Stored { row: blank(save.id, now), hidden: false });
-        let keep_text = !hidden && (keep_text || row.text.is_some());
+        let deleted = hidden;
+        let keep_text = !deleted && (keep_text || row.text.is_some());
         apply(&mut row, save);
         if !keep_text {
             (row.text, row.literal) = (None, None);
@@ -88,7 +90,7 @@ impl History {
         write(&tx, id, &row, hidden)?;
         write_text(&tx, id, &row)?;
         tx.commit()?;
-        Ok(row)
+        Ok((!deleted).then_some(row))
     }
 
     pub fn get(&self, id: JobId) -> Result<Option<HistoryRow>> {
@@ -174,7 +176,7 @@ impl History {
              UPDATE attempts SET error = NULL WHERE error IS NOT NULL AND job IN going;
              DELETE FROM history_text WHERE id IN going;
              DELETE FROM history_search WHERE id IN going;
-             UPDATE history SET hidden = 1, error = NULL, outcome = NULL, app = '', app_label = '',
+             UPDATE history SET hidden = 1, error = NULL, app = '', app_label = '',
                status = CASE status WHEN 'pending' THEN 'cancelled' ELSE status END WHERE id IN going;"
         ))?;
         tx.commit()?;
@@ -288,13 +290,15 @@ fn finite(value: f32) -> Option<f32> {
     value.is_finite().then_some(value)
 }
 
-fn is_delivered(row: &HistoryRow) -> bool {
-    row.status == RowStatus::Ok && matches!(row.outcome, Some(InsertOutcome::Verified | InsertOutcome::Sent))
+/// The text reached its place: the app, or the clipboard where the user wants it only there.
+pub(super) fn is_delivered(row: &HistoryRow) -> bool {
+    use InsertOutcome::{Delivered, Held, Sent, Verified};
+    row.status == RowStatus::Ok
+        && matches!(row.outcome, Some(Verified | Delivered | Sent | Held(HoldReason::CopyOnly)))
 }
 
 fn strip(row: &mut HistoryRow) {
     row.error = None;
-    row.outcome = None;
     row.app.clear();
     row.app_label.clear();
 }
@@ -417,7 +421,7 @@ mod tests {
             target: Some(target()),
             ..SaveRow::default()
         };
-        let row = history.merge(&start, 1_000.5, true).unwrap();
+        let row = history.merge(&start, 1_000.5, true).unwrap().unwrap();
         assert_eq!((row.ts, row.status, row.text), (1_000.5, RowStatus::Pending, None));
         history.merge(&SaveRow { id: 7, audio_secs: Some(4.5), ..SaveRow::default() }, 1_005.0, true).unwrap();
         let route = Route { engine: "gemini-live".into(), model: "m".into(), live: true, backup: false };
@@ -433,7 +437,7 @@ mod tests {
         let done = SaveRow { text: Some("بكره meeting.".into()), transcript: Some(transcript), ..save_ok(7, "") };
         history.merge(&done, 1_006.0, true).unwrap();
         let end = SaveRow { id: 7, outcome: Some(InsertOutcome::Verified), total_ms: Some(480.0), ..SaveRow::default() };
-        let returned = history.merge(&end, 1_007.0, true).unwrap();
+        let returned = history.merge(&end, 1_007.0, true).unwrap().unwrap();
 
         let row = History::open(&path).unwrap().get(7).unwrap().unwrap();
         assert_eq!(format!("{row:?}"), format!("{returned:?}"));
@@ -455,20 +459,21 @@ mod tests {
             FailReason::NoSpeech,
         ] {
             let fail = SaveRow { id: 1, status: Some(RowStatus::Failed), error: Some(reason.clone()), ..SaveRow::default() };
-            assert_eq!(history.merge(&fail, 1.0, true).unwrap().error, Some(reason.clone()));
+            assert_eq!(history.merge(&fail, 1.0, true).unwrap().unwrap().error, Some(reason.clone()));
             assert_eq!(history.get(1).unwrap().unwrap().error, Some(reason));
         }
         let retry = SaveRow { id: 1, status: Some(RowStatus::Pending), ..SaveRow::default() };
-        assert_eq!(history.merge(&retry, 2.0, true).unwrap().error, None);
-        let row = history.merge(&save_ok(1, "تمام"), 3.0, true).unwrap();
+        assert_eq!(history.merge(&retry, 2.0, true).unwrap().unwrap().error, None);
+        let row = history.merge(&save_ok(1, "تمام"), 3.0, true).unwrap().unwrap();
         assert_eq!((row.status, row.error, row.ts), (RowStatus::Ok, None, 1.0));
     }
 
     #[test]
     fn every_outcome_and_kind_round_trips() {
         let mut history = History::open_in_memory().unwrap();
-        let outcomes = [InsertOutcome::Sent, InsertOutcome::Held(HoldReason::Elevated), InsertOutcome::Held(HoldReason::CopyOnly)];
-        for (i, outcome) in outcomes.into_iter().enumerate() {
+        let held = [HoldReason::Elevated, HoldReason::CopyOnly, HoldReason::UserMovedOn].map(InsertOutcome::Held);
+        let outcomes = [InsertOutcome::Sent, InsertOutcome::Delivered, InsertOutcome::Verified].into_iter().chain(held);
+        for (i, outcome) in outcomes.enumerate() {
             let id = i as JobId + 1;
             let save = SaveRow { outcome: Some(outcome.clone()), kind: Some(JobKind::EditSelection), ..save_ok(id, "x") };
             history.merge(&save, 1.0, true).unwrap();
@@ -482,19 +487,19 @@ mod tests {
         let mut history = History::open_in_memory().unwrap();
         let transcript = Transcript { text: "كلام خام".into(), ..Transcript::default() };
         let row = history.merge(&SaveRow { id: 1, transcript: Some(transcript.clone()), ..SaveRow::default() }, 1.0, true);
-        assert_eq!(row.unwrap().text.as_deref(), Some("كلام خام"));
+        assert_eq!(row.unwrap().unwrap().text.as_deref(), Some("كلام خام"));
         history.merge(&save_ok(1, "كلام نهائي"), 1.0, true).unwrap();
         let late = SaveRow { id: 1, transcript: Some(transcript), ..SaveRow::default() };
-        assert_eq!(history.merge(&late, 1.0, true).unwrap().text.as_deref(), Some("كلام نهائي"));
+        assert_eq!(history.merge(&late, 1.0, true).unwrap().unwrap().text.as_deref(), Some("كلام نهائي"));
     }
 
     #[test]
     fn strange_numbers_and_ids_are_harmless() {
         let mut history = History::open_in_memory().unwrap();
         let odd = SaveRow { audio_secs: Some(f32::NAN), total_ms: Some(f32::INFINITY), ..save_ok(1, "a") };
-        let row = history.merge(&odd, 1.0, true).unwrap();
+        let row = history.merge(&odd, 1.0, true).unwrap().unwrap();
         assert_eq!((row.audio_secs, row.total_ms), (0.0, None));
-        assert_eq!(history.merge(&SaveRow { audio_secs: Some(-3.0), ..save_ok(1, "a") }, 1.0, true).unwrap().audio_secs, 0.0);
+        assert_eq!(history.merge(&SaveRow { audio_secs: Some(-3.0), ..save_ok(1, "a") }, 1.0, true).unwrap().unwrap().audio_secs, 0.0);
         for id in [u64::MAX, 1 << 53, i64::MAX as u64 + 1] {
             assert!(matches!(history.merge(&save_ok(id, "a"), 1.0, true), Err(Error::Invalid(_))));
             assert!(history.delete(id).is_err());
@@ -659,7 +664,8 @@ mod tests {
         let mut history = History::open_in_memory().unwrap();
         history.merge(&SaveRow { id: 1, status: Some(RowStatus::Pending), ..SaveRow::default() }, 1.0, true).unwrap();
         history.delete(1).unwrap();
-        history.merge(&SaveRow { target: Some(target()), ..save_ok(1, "سر") }, 2.0, true).unwrap();
+        let late = SaveRow { target: Some(target()), ..save_ok(1, "سر") };
+        assert!(history.merge(&late, 2.0, true).unwrap().is_none(), "or the page would show it again");
         assert!(history.get(1).unwrap().is_none());
         assert!(history.is_removed(1).unwrap());
         assert!(ids(&history, "").is_empty() && ids(&history, "سر").is_empty());
@@ -674,7 +680,7 @@ mod tests {
         history.merge(&SaveRow { id: 2, status: Some(RowStatus::Pending), ..SaveRow::default() }, 2.0, false).unwrap();
         let transcript = Transcript { literal: Some("Literal secret".into()), ..Transcript::default() };
         let done = SaveRow { transcript: Some(transcript), ..save_ok(2, "Spoken secret") };
-        let row = history.merge(&done, 3.0, false).unwrap();
+        let row = history.merge(&done, 3.0, false).unwrap().unwrap();
         assert_eq!((row.text, row.literal, row.words), (None, None, 2));
         assert_eq!(ids(&history, ""), [2, 1], "still listed: the text is not in the app yet");
         assert_eq!(history.finished_without_text().unwrap(), [2]);
@@ -683,8 +689,18 @@ mod tests {
         assert_eq!(ids(&history, ""), [1]);
         assert!(!contains_bytes(dir.path(), "secret") && contains_bytes(dir.path(), "saved"));
         assert_eq!(history.stats_home(4.0, &|_| 0).unwrap().total.dictations, 2);
+        for (id, outcome, stays) in [
+            (3, InsertOutcome::Verified, false),
+            (4, InsertOutcome::Delivered, false),
+            (5, InsertOutcome::Held(HoldReason::CopyOnly), false),
+            (6, InsertOutcome::Held(HoldReason::TargetGone), true),
+        ] {
+            history.merge(&SaveRow { outcome: Some(outcome.clone()), ..save_ok(id, "secret") }, 4.0, false).unwrap();
+            assert_eq!(history.get(id).unwrap().is_some(), stays, "{outcome:?}");
+        }
+        assert!(!contains_bytes(dir.path(), "secret"));
         // Turning the switch off does not eat what was saved before.
-        let retry = history.merge(&save_ok(1, "محفوظ جديد"), 5.0, false).unwrap();
+        let retry = history.merge(&save_ok(1, "محفوظ جديد"), 5.0, false).unwrap().unwrap();
         assert_eq!(retry.text.as_deref(), Some("محفوظ جديد"));
     }
 

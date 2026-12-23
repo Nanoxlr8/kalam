@@ -24,7 +24,7 @@ pub use attempts::{AttemptEnd, AttemptStatus};
 pub use history::{count_words, Filter, History, ListQuery, Page};
 pub use limits::ModelLimits;
 pub use stats::{HomeStats, Period, UsageStats};
-pub use store::{Opened, Store};
+pub use store::{HistoryCondition, Opened, Store};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
