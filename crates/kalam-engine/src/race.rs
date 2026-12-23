@@ -214,7 +214,14 @@ impl Race<'_> {
             return Err(FailReason::Offline);
         }
         match self.piece.live.take() {
-            Some(live) => self.follow_live(live),
+            Some(live) => {
+                // Still dialling, and another way to Google failed already: the offline engine heard everything, so ask it now.
+                let hopeless = live.attempt.is_none() && self.job.unreachable.get() && self.piece.local.is_some();
+                self.follow_live(live);
+                if hopeless {
+                    self.start_next();
+                }
+            }
             None => {
                 self.start_next();
             }
@@ -315,7 +322,7 @@ impl Race<'_> {
         self.plan.ready.retain(|c| !blocked(c));
         drop(health);
         let ready = &self.plan.ready;
-        let unreachable = matches!(self.errors.last(), Some(EngineError::Connect(_)));
+        let unreachable = matches!(self.errors.last(), Some(EngineError::Connect(_))) || (self.errors.is_empty() && self.job.unreachable.get());
         let last = self.busy.last().map(|(c, _)| c.clone());
         let better = if words.is_some() {
             // The instruction is known: carrying it out needs no sound.
