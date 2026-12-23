@@ -23,7 +23,7 @@ impl App {
             }
             Effect::StopCapture { id, tail } => self.capture.stop(id, tail),
             Effect::AbortCapture { id } => self.capture.abort(id),
-            Effect::ReadContext { id } => self.context.read(id, self.read_options()),
+            Effect::ReadContext { id, selection } => self.context.read(id, self.read_options(selection)),
             Effect::PrepareInsert { id } => self.insert.prepare(id),
 
             Effect::EngineBegin { id, kind, source_text, target } => {
@@ -65,10 +65,10 @@ impl App {
         JobSpec { id, kind, source_text, prompt: build_prompt(kind, self.settings(), target) }
     }
 
-    fn read_options(&self) -> ReadOptions {
+    fn read_options(&self, selection: bool) -> ReadOptions {
         let settings = self.settings();
         let private = settings.app_rules.iter().filter(|rule| rule.private).map(|rule| rule.exe.clone()).collect();
-        ReadOptions { text: settings.read_context, private }
+        ReadOptions { text: settings.read_context, private, selection }
     }
 
     /// The whole recording again, from the disk.
