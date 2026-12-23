@@ -49,7 +49,7 @@
   K.hotkeyPicker = (ctx, field, { optional = false, title } = {}) => {
     const problem = h('p', { class: 'line-problem', role: 'status' });
     const button = h('button', { type: 'button', class: 'key-field', onclick: () => pick() });
-    const off = optional && K.iconButton('close', t('hotkey_off'), () => { tell(''); K.save({ [field]: '' }); });
+    const off = optional && K.iconButton('close', t('hotkey_off'), () => { tell(''); K.save({ [field]: '' }); }, { 'aria-label': `${title}: ${t('hotkey_off')}` });
     const shown = () => (read(field) ? K.keys(read(field)) : h('span', { class: 'quiet' }, t('hotkey_none')));
 
     function draw() {
@@ -358,7 +358,7 @@
       const before = ids().join();
       dragging = item;
       item.classList.add('dragging');
-      event.target.setPointerCapture(event.pointerId);
+      el.setPointerCapture(event.pointerId);   // the list, because an element that is moved loses the pointer
       const onMove = (e) => {
         const over = [...el.children].find((other) => other !== item && e.clientY > other.getBoundingClientRect().top && e.clientY < other.getBoundingClientRect().bottom);
         if (!over) return;
@@ -366,13 +366,13 @@
         if (e.clientY < box.top + box.height / 2) over.before(item); else over.after(item);
       };
       const finish = () => {
-        event.target.removeEventListener('pointermove', onMove);
+        el.removeEventListener('pointermove', onMove);
         item.classList.remove('dragging');
         dragging = null;
         if (ids().join() !== before) commit(); else draw();
       };
-      event.target.addEventListener('pointermove', onMove);
-      event.target.addEventListener('lostpointercapture', finish, { once: true });
+      el.addEventListener('pointermove', onMove);
+      el.addEventListener('lostpointercapture', finish, { once: true });
     }
 
     function item(engine, index, count) {
@@ -523,9 +523,10 @@
     const bar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('settings') }, buttons);
     bar.addEventListener('keydown', (event) => {
       const step = K.arrowStep(event);
-      if (!step) return;
+      const ends = { Home: 0, End: names.length - 1 };
+      if (!step && !(event.key in ends)) return;
       event.preventDefault();
-      const next = (names.indexOf(tab) + step + names.length) % names.length;
+      const next = step ? (names.indexOf(tab) + step + names.length) % names.length : ends[event.key];
       open(names[next]);
       buttons[next].focus();
     });

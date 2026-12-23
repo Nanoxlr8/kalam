@@ -28,6 +28,8 @@ export async function open(query = '', { width = 1100, height = 740, ready = '.h
   await page.goto(`${INDEX}?mock&${query}`);
   await page.waitForSelector(ready);
   page.problems = problems;
+  /** What the page says, without the invisible marks that keep mixed text in order. */
+  page.reads = async (selector) => (await page.locator(selector).allTextContents()).join(' ').replace(/[\u2066-\u2069]/g, '');
   page.log = () => page.evaluate(() => window.KalamMock.log);
   page.sent = async (cmd) => (await page.log()).filter((entry) => entry.cmd === cmd).map((entry) => entry.args);
   page.go = (name, option) => page.evaluate(([n, o]) => window.K.goto(n, o), [name, option]);
