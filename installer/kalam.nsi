@@ -120,6 +120,8 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Kalam.lnk"
   Delete "$DESKTOP\Kalam.lnk"
   DeleteRegValue HKCU "${RUN_KEY}" "Kalam"
+  nsExec::Exec 'schtasks /Delete /F /TN "Kalam keep-alive"'
+  Pop $0
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   ; The web view's cache and the offline model can always be rebuilt.
   RMDir /r "$LOCALAPPDATA\Kalam"

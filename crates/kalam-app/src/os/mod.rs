@@ -9,6 +9,7 @@ pub mod clock;
 pub mod dialogs;
 pub mod dpapi;
 pub mod instance;
+pub mod keepalive;
 pub mod log;
 
 /// Null-terminated UTF-16, for the structures that take a raw pointer.

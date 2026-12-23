@@ -618,6 +618,7 @@ dependencies = [
 name = "kalam-app"
 version = "2.0.0"
 dependencies = [
+ "base64 0.22.1",
  "kalam-core",
  "kalam-engine",
  "serde",
