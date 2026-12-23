@@ -157,6 +157,10 @@ pub enum PillMessage {
     /// Seconds left before the recording limit.
     LimitSoon(u32),
     SavedOffline,
+    /// Voice edit without a selection.
+    NoSelection,
+    /// "Paste last" before anything was dictated.
+    NothingYet,
 }
 
 pub struct Orchestrator {

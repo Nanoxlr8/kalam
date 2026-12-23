@@ -3,6 +3,7 @@
 use crate::types::Mode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -109,6 +110,8 @@ pub struct Settings {
     pub pill: PillMode,
     /// Saved pill position per monitor layout: [x, y] in physical pixels.
     pub pill_pos: Option<[i32; 2]>,
+    /// Where the pill was dragged to, per monitor (stable device id): its place inside the work area, 0.0 ..= 1.0 each way.
+    pub pill_places: BTreeMap<String, [f32; 2]>,
     pub sounds: bool,
     pub autostart: bool,
     pub onboarded: bool,
@@ -147,6 +150,7 @@ impl Default for Settings {
             ui_theme: "dark".into(),
             pill: PillMode::Always,
             pill_pos: None,
+            pill_places: BTreeMap::new(),
             sounds: true,
             autostart: false,
             onboarded: false,
