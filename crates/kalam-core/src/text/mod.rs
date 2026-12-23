@@ -65,8 +65,9 @@ pub fn finish_text(raw: &str, settings: &Settings, kind: JobKind) -> String {
 fn latinize(pieces: Vec<Piece>, settings: &Settings) -> Vec<Piece> {
     let replaced = settings.replacements.iter().flat_map(|r| [&r.from, &r.to]);
     let own = Naturalised::new(settings.vocabulary.iter().chain(replaced).map(String::as_str));
+    // Only plain English entries can be the spelling of a loanword.
     let mut spellings = HashMap::new();
-    for entry in settings.vocabulary.iter().map(|v| v.trim()) {
+    for entry in settings.vocabulary.iter().map(|v| v.trim()).filter(|v| v.is_ascii()) {
         spellings.entry(entry.to_ascii_lowercase()).or_insert(entry);
     }
     let spelling = |word: &str| spellings.get(&word.to_ascii_lowercase()).map(|own| own.to_string());
