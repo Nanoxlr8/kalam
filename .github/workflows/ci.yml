@@ -15,6 +15,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
 
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install a browser to test in
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tools" --no-fund --no-audit playwright
+          "$RUNNER_TEMP/tools/node_modules/.bin/playwright" install --with-deps chromium
+      - run: node --test --test-concurrency=2 ui/tests/*.test.mjs
+        env:
+          NODE_PATH: ${{ runner.temp }}/tools/node_modules
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
