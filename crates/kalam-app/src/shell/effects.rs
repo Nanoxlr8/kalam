@@ -94,7 +94,9 @@ impl App {
     fn save_row(&mut self, row: SaveRow) {
         let (queue, id) = (self.queue.clone(), row.id);
         self.disk.run(move |store| match store.merge(&row, clock::now()) {
-            Ok(row) => queue.send(Event::Row(Box::new(row))),
+            Ok(Some(row)) => queue.send(Event::Row(Box::new(row))),
+            // The user deleted it in the meantime.
+            Ok(None) => {}
             Err(error) => log!("row {id} not saved: {error}"),
         });
         if self.housekept.elapsed() > DAY {

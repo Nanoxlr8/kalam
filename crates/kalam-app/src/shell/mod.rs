@@ -106,8 +106,8 @@ pub fn run(folders: Folders, hidden: bool) -> Result<(), Error> {
     let started = Instant::now();
     let (store, opened) = Store::open(&folders.data, Box::new(os::dpapi::Dpapi))?;
     log!("start {} settings {:?} migrated {}", env!("CARGO_PKG_VERSION"), opened.settings, opened.migrated);
-    if let Some(problem) = &opened.history_unsaved {
-        log!("history cannot be saved: {problem}");
+    if !matches!(opened.history, HistoryState::Fine) {
+        log!("history: {:?}", opened.history);
     }
     let first_run = !store.settings.onboarded;
     let hwnd = hidden_window()?;
@@ -213,8 +213,7 @@ unsafe extern "system" fn on_message(hwnd: HWND, message: u32, wparam: WPARAM, l
 }
 
 fn keys_of(store: &Store) -> Keys {
-    let names = store.secrets.states().into_keys();
-    Keys(names.filter_map(|name| store.secrets.get(&name).map(|key| (name.clone(), key.to_string()))).collect())
+    Keys(store.secrets.all().clone())
 }
 
 /// Turns a worker's reports into events of the queue.

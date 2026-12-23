@@ -1,8 +1,7 @@
 //! What happened, told to the orchestrator and to the page.
 use super::*;
-use kalam_core::data::limits::Learned;
+use kalam_core::data::models::Limits;
 use kalam_core::orchestrator::HotkeyId;
-use kalam_engine::ids;
 use serde_json::{json, Value};
 
 const LEVEL_EVERY: Duration = Duration::from_millis(50);
@@ -125,7 +124,7 @@ impl App {
             }
             EngineEvent::QuotaLearned { model, rpm, rpd, tpm } => {
                 self.disk.run(move |store| {
-                    let _ = store.history.learn_limits(&model, Learned { rpm, rpd, tpm });
+                    let _ = store.history.learn_limits(&model, Limits { rpm, rpd, tpm });
                 });
                 self.send_limits();
             }
