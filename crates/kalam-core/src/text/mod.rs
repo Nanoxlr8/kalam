@@ -78,3 +78,8 @@ fn latinize(pieces: Vec<Piece>, settings: &Settings) -> Vec<Piece> {
 fn trim_spaces(text: String) -> String {
     text.trim_matches([' ', '\t']).to_string()
 }
+
+/// Words as a person would count them.
+pub fn words(text: &str) -> u32 {
+    text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count() as u32
+}

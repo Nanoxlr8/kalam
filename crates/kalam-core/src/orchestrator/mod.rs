@@ -52,7 +52,8 @@ pub enum Input {
     Level { id: JobId, level: f32, voiced: bool },
     /// Capture ended, including the tail. `voiced_secs` is speech, `total_secs` is everything.
     CaptureEnded { id: JobId, voiced_secs: f32, total_secs: f32, peak: f32 },
-    /// Exactly one answer to `ReadContext`, or none at all if the app in front does not respond.
+    /// The answer to a `ReadContext`; a later one replaces an earlier one. Never comes if the app in front does not
+    /// respond, and nothing waits for it for long.
     ContextReady { id: JobId, target: Target, field: Field },
     Interim { id: JobId, text: String },
     Transcribed { id: JobId, result: Transcript },
@@ -82,7 +83,11 @@ pub enum Effect {
     StopCapture { id: JobId, tail: Duration },
     /// Stop at once. What was recorded stays on disk.
     AbortCapture { id: JobId },
+    /// What is the user standing on? Asked at key-down and again at key-up (by then browsers have woken up, and the user
+    /// may have clicked elsewhere), and before a text goes to "wherever the caret is now".
     ReadContext { id: JobId },
+    /// Key-down: the user is talking, so there is time to save the clipboard. An `Insert` need not follow.
+    PrepareInsert { id: JobId },
     /// Comes before `StartCapture`, so for a dictation the app in front is not known yet; see `EngineContext`.
     EngineBegin { id: JobId, kind: JobKind, source_text: Option<String>, target: Option<Target> },
     /// The app in front is known now: rebuild the prompt for backups and Rewrite. `kind` differs from `EngineBegin` when a
@@ -92,11 +97,15 @@ pub enum Effect {
     EngineCancel { id: JobId },
     /// Transcribe audio already on disk (Retry, or after a crash / offline spell).
     EngineRetry { id: JobId, kind: JobKind, source_text: Option<String>, target: Option<Target> },
-    /// `target.hwnd == 0`: wherever the caret is now. Answered with `Inserted`.
-    Insert { id: JobId, text: String, target: Target, field: Field, replace_selection: bool },
+    /// `target.hwnd == 0`: the app did not say where the caret is; type into whatever is focused. `method` is the user's
+    /// setting or their rule for this app, never `CopyOnly`. Answered with `Inserted`.
+    Insert { id: JobId, text: String, target: Target, field: Field, method: InsertMethod, replace_selection: bool },
     /// Take back `old`, which Kalam typed last at this place, and type `text` instead. If `old` is not right before the
     /// caret any more, change nothing and answer `Held(Error)`. Answered with `Inserted`.
-    Replace { id: JobId, old: String, text: String, target: Target, field: Field },
+    Replace { id: JobId, old: String, text: String, target: Target, field: Field, method: InsertMethod },
+    /// It took too long and the user was told that the text is held: do not type it any more. If it did arrive in the
+    /// meantime, still say so with `Inserted`.
+    CancelInsert { id: JobId },
     CopyToClipboard { text: String },
     /// Create or update the history row. The data worker merges the known fields.
     Save(Box<SaveRow>),
@@ -193,6 +202,7 @@ pub enum PillMessage {
     None,
     Fail(FailReason),
     Hold(HoldReason),
+    /// `verified`: the app has the text (read back, or taken by the app itself). Otherwise it was only sent (R4).
     Inserted { words: u32, ms: f32, verified: bool },
     Copied,
     Cancelled,
@@ -228,6 +238,8 @@ pub struct Orchestrator {
     last_words_from: JobId,
     /// Parked dictations are being sent.
     resend: bool,
+    /// When a rate limit is over and they can be sent again.
+    resend_at: Option<Now>,
     /// Messages, the newest last.
     cards: Vec<Card>,
     shown: Option<PillModel>,
@@ -253,6 +265,7 @@ impl Orchestrator {
             last_words: Words::default(),
             last_words_from: 0,
             resend: false,
+            resend_at: None,
             cards: vec![],
             shown: None,
             esc_grabbed: false,
@@ -341,13 +354,16 @@ impl Orchestrator {
     /// When something must happen even if no message ever arrives again. None = nothing is going on.
     fn next_deadline(&self) -> Option<Now> {
         let jobs = self.jobs.iter().filter_map(Job::deadline).min();
-        [jobs, self.typing_deadline(), self.card_deadline()].into_iter().flatten().min()
+        [jobs, self.typing_deadline(), self.card_deadline(), self.resend_at].into_iter().flatten().min()
     }
 
     fn run_deadlines(&mut self) {
         let now = self.now;
+        if self.resend_at.take_if(|due| *due <= now).is_some() {
+            self.resend = true;
+        }
         if self.typing_deadline().is_some_and(|due| due <= now) {
-            self.give_up_typing();
+            self.on_typing_deadline();
         }
         while let Some(job) = self.jobs.iter().find(|job| job.deadline().is_some_and(|due| due <= now)) {
             let id = job.id;

@@ -9,6 +9,9 @@ use std::sync::Arc;
 const STILL_TALKING: Duration = Duration::from_secs(3);
 /// The network came back this soon: the user is still waiting at the same place, so the text is typed there.
 const STILL_THERE: Duration = Duration::from_secs(30);
+/// A rate limit that is over this soon is waited out, a few times. A used-up day is not.
+const SHORT_LIMIT_SECS: u32 = 120;
+const MAX_WAITS: u32 = 3;
 
 impl Orchestrator {
     pub(super) fn on_interim(&mut self, id: JobId, text: String) {
@@ -104,7 +107,7 @@ impl Orchestrator {
                 // An engine works again, so whatever is waiting for one can go too.
                 self.resend = true;
             }
-            Delivery::Offer => self.hold(id, HoldReason::TargetGone),
+            Delivery::Offer => self.hold(id, HoldReason::UserMovedOn),
             Delivery::RowOnly => job.stage = Stage::Closed(End::Done),
         }
     }
@@ -120,7 +123,7 @@ impl Orchestrator {
         let is_foreground = job.is_foreground();
         self.store(id, words, result, !was_cancelled);
         if !was_cancelled && is_foreground {
-            self.hold(id, HoldReason::Error);
+            self.hold(id, HoldReason::UserMovedOn);
         } else if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id && !was_cancelled) {
             job.stage = Stage::Closed(End::Done);
         }
@@ -202,6 +205,12 @@ impl Orchestrator {
         self.resend = false;
         if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
             job.parked_at.get_or_insert(self.now);
+            if let FailReason::RateLimited(secs @ 1..=SHORT_LIMIT_SECS) = reason {
+                if job.waits < MAX_WAITS {
+                    job.waits += 1;
+                    self.resend_at = Some(self.now + Duration::from_secs(u64::from(secs)));
+                }
+            }
         }
         self.end_without_text(id, End::Parked, RowStatus::Pending, reason, message);
     }
@@ -259,15 +268,22 @@ impl Orchestrator {
         job.busy_since = now;
         job.released_at = None;
         self.drop_cards_of(id);
-        self.save(SaveRow { id, status: Some(RowStatus::Pending), ..SaveRow::default() });
+        if delivery != Delivery::RowOnly {
+            // The others already are, or still say why they had to wait.
+            self.mark_pending(id);
+        }
         self.ask_again(id);
+    }
+
+    fn mark_pending(&mut self, id: JobId) {
+        self.save(SaveRow { id, status: Some(RowStatus::Pending), ..SaveRow::default() });
     }
 
     /// Retry on the pill.
     pub(super) fn retry(&mut self) {
         let Some(id) = self.take_card_with(PillButton::Retry).and_then(|card| card.job) else { return };
         if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
-            job.parked_at = None;
+            (job.parked_at, job.waits) = (None, 0);
         }
         self.reopen(id, Delivery::Insert);
     }
@@ -302,8 +318,10 @@ impl Orchestrator {
             return;
         }
         job.stage = Stage::Closed(End::Parked);
-        job.delivery = Delivery::RowOnly;
+        (job.delivery, job.waits) = (Delivery::RowOnly, 0);
         self.drop_cards_of(id);
+        // At once, even if it has to queue: the page shows that something happens.
+        self.mark_pending(id);
         self.resend = true;
     }
 
@@ -328,7 +346,7 @@ impl Orchestrator {
         if job.delivery == Delivery::RowOnly {
             return Delivery::RowOnly;
         }
-        let mut newer = self.jobs.iter().filter(|other| other.id > job.id);
+        let mut newer = self.jobs.iter().filter(|other| other.id > job.id && other.has_audio());
         let just_now = job.parked_at.is_some_and(|at| self.now.saturating_sub(at) <= STILL_THERE);
         if just_now && newer.clone().all(|other| other.is_open() || other.stage == Stage::Closed(End::Parked)) {
             Delivery::Insert
@@ -348,7 +366,7 @@ fn literal_of<'a>(job: &'a Job, result: &'a Transcript) -> Option<&'a str> {
 /// The final wording, and the one "Undo cleanup" swaps to: the literal words, or the text a voice edit replaced.
 fn words_of(job: &Job, result: &Transcript) -> Words {
     let text = finish_text(&result.text, &job.settings, job.kind);
-    if text.trim().is_empty() {
+    if is_blank(&text) {
         return Words::default();
     }
     let other = match job.kind {
@@ -357,6 +375,11 @@ fn words_of(job: &Job, result: &Transcript) -> Words {
             result.literal.as_deref().map(|literal| finish_text(literal, &job.settings, JobKind::Dictate(Mode::Exact)))
         }
     };
-    let other = other.filter(|other| !other.trim().is_empty() && *other != text);
+    let other = other.filter(|other| !is_blank(other) && *other != text);
     Words { text, other }
+}
+
+/// A lone line break is not blank: that is what "سطر جديد" becomes.
+fn is_blank(text: &str) -> bool {
+    text.trim_matches([' ', '\t']).is_empty()
 }

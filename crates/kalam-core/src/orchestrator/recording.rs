@@ -96,7 +96,7 @@ impl Orchestrator {
         let mut job = Job::new(id, kind, Arc::new(self.settings.clone()), self.now);
         job.pressed_at = at;
         job.locked = locked;
-        self.out.push(Effect::ReadContext { id });
+        self.out.extend([Effect::ReadContext { id }, Effect::PrepareInsert { id }]);
         if kind == JobKind::EditSelection {
             job.stage = Stage::Reading;
             job.until = self.now + READING;
@@ -128,26 +128,30 @@ impl Orchestrator {
     }
 
     pub(super) fn on_context(&mut self, id: JobId, target: Target, field: Field) {
-        let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) else { return };
+        let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) else {
+            self.on_place(id, target, field);
+            return;
+        };
         if matches!(job.stage, Stage::Inserting | Stage::Closed(_)) {
             return;
         }
-        job.target = Some(target);
-        job.field = field;
+        let known = (job.kind, job.target_for_engine());
+        job.see(target, field);
+        // This look can be older than what was typed since it was asked for.
+        if let Some(last) = self.last_typed.as_ref().filter(|last| last.is_since(job.looked_at)) {
+            last.push_caret(job);
+        }
         if job.stage == Stage::Reading {
             self.edit_or_explain(id);
             return;
         }
         // A rule for this app may ask for another mode. It counts as long as the user is still talking.
-        let mut news = job.settings.app_context;
-        if let (Some(mode), Some(wanted)) = (job.mode(), job.rule().and_then(|rule| rule.mode)) {
-            if mode != wanted && matches!(job.stage, Stage::Arming | Stage::Listening | Stage::Stopping) {
-                job.kind = JobKind::Dictate(wanted);
-                news = true;
-            }
+        if job.mode().is_some() && matches!(job.stage, Stage::Arming | Stage::Listening | Stage::Stopping) {
+            job.kind = JobKind::Dictate(job.rule().and_then(|rule| rule.mode).unwrap_or(job.settings.mode));
         }
-        if news && job.stage != Stage::Ready {
-            let (kind, target) = (job.kind, job.target_for_engine());
+        let news = (job.kind, job.target_for_engine());
+        if news != known && job.stage != Stage::Ready {
+            let (kind, target) = news;
             self.out.push(Effect::EngineContext { id, kind, target });
         }
     }
@@ -215,6 +219,10 @@ impl Orchestrator {
         let quiet = job.last_voice_at.is_some_and(|voice| now.saturating_sub(voice) >= ALREADY_QUIET);
         let tail = if quiet { SHORT_TAIL } else { TAIL };
         self.stop_with_tail(id, at, tail);
+        if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
+            job.looked_at = now;
+            self.out.push(Effect::ReadContext { id });
+        }
     }
 
     fn stop_with_tail(&mut self, id: JobId, at: Now, tail: Duration) {
@@ -235,7 +243,8 @@ impl Orchestrator {
         self.out.push(Effect::StopCapture { id, tail });
     }
 
-    /// The PC locks or sleeps, or the microphone is gone: keep and use what was said (R21).
+    /// The PC locks or sleeps, or the microphone is gone: keep and use what was said (R21). The screen is not looked at
+    /// again, because it may show the lock screen by now.
     pub(super) fn on_interrupted(&mut self) {
         if let Some(id) = self.recording().map(|job| job.id) {
             self.stop_with_tail(id, self.now, Duration::ZERO);
@@ -287,17 +296,21 @@ impl Orchestrator {
         let silent = peak.is_some_and(|peak| nothing_heard(voiced_secs, peak)) && job.interim.trim().is_empty();
         let early = job.early.clone();
         job.start_working(now, false);
-        self.play(Sound::Stop);
         match early {
             _ if silent => {
                 self.out.push(Effect::EngineCancel { id });
                 self.nothing_said(id, peak == Some(0.0));
+                return;
             }
-            None => self.out.push(Effect::EngineFinish { id, voiced_secs }),
-            Some(reason @ (FailReason::NoApiKey | FailReason::BadApiKey)) => self.fail(id, reason),
+            Some(reason @ (FailReason::NoApiKey | FailReason::BadApiKey)) => {
+                self.fail(id, reason);
+                return;
+            }
             // The engine gave up while the user was talking. The clip is whole now, so it gets a second chance.
             Some(_) => self.ask_again(id),
+            None => self.out.push(Effect::EngineFinish { id, voiced_secs }),
         }
+        self.play(Sound::Stop);
     }
 
     pub(super) fn on_recording_deadline(&mut self, id: JobId) {

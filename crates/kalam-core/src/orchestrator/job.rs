@@ -1,6 +1,6 @@
 //! One dictation and everything the orchestrator knows about it.
 use super::{Now, PillPhase};
-use crate::settings::{AppRule, Settings};
+use crate::settings::{AppRule, InsertMethod, Settings};
 use crate::types::*;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +19,8 @@ pub(super) const MIC_LOST: Duration = ms(3000);
 /// Time for the capture worker to hand over the end of a recording, on top of the tail.
 pub(super) const HAND_OVER: Duration = ms(2000);
 pub(super) const INSERTING: Duration = ms(5000);
+/// Finding out where the caret is before "paste last" and "insert here". A frozen app is not waited for.
+pub(super) const LOOKING: Duration = ms(250);
 /// A microphone that delivers nothing but zeros for this long is muted or broken.
 pub(super) const MIC_SILENT: Duration = ms(1500);
 /// Recorded after key-up: long while the user is still speaking the last syllable, short when they already stopped (R30).
@@ -91,7 +93,7 @@ pub(super) struct Job {
     /// As they were when the dictation started; later changes are for the next one.
     pub settings: Arc<Settings>,
     pub stage: Stage,
-    /// When the current stage must be over. Meaningless in `Ready` and `Closed`.
+    /// When the current stage must be over. See `deadline`.
     pub until: Now,
     pub delivery: Delivery,
 
@@ -112,6 +114,10 @@ pub(super) struct Job {
     pub field: Field,
     /// The selected text a voice edit works on.
     pub source: Option<String>,
+    /// That selection is not there any more, so the result has nothing to replace.
+    pub selection_gone: bool,
+    /// When the last look at the screen was asked for.
+    pub looked_at: Now,
 
     /// Key-up as the input thread saw it, for the latency numbers. None for retries.
     pub released_at: Option<Now>,
@@ -119,6 +125,8 @@ pub(super) struct Job {
     pub busy_since: Now,
     /// When it first had to wait for the network or the quota.
     pub parked_at: Option<Now>,
+    /// How often it was sent again because a rate limit was over.
+    pub waits: u32,
     pub backup: bool,
     pub interim: String,
     /// The engine closed the job while the user was still talking.
@@ -151,9 +159,12 @@ impl Job {
             target: None,
             field: Field::default(),
             source: None,
+            selection_gone: false,
+            looked_at: now,
             released_at: None,
             busy_since: now,
             parked_at: None,
+            waits: 0,
             backup: false,
             interim: String::new(),
             early: None,
@@ -192,10 +203,41 @@ impl Job {
         self.kind == JobKind::EditSelection
     }
 
+    /// Takes over a look at the screen. The latest one counts, except where it is worth less than the one before.
+    pub fn see(&mut self, target: Target, field: Field) {
+        let Some(before) = &self.target else {
+            (self.target, self.field) = (Some(target), field);
+            return;
+        };
+        let same_window = before.hwnd == target.hwnd;
+        if self.is_edit() {
+            // An edit belongs to the text that was selected, wherever the user looks now.
+            let selection = field.selection.as_deref().filter(|_| same_window);
+            self.selection_gone =
+                selection.is_some_and(|now| Some(now.trim()) != self.source.as_deref().map(str::trim));
+            return;
+        }
+        // Clicking "stop" in Kalam's own window does not make it the destination.
+        let is_own = target.kind == AppKind::Own && field.state != FieldState::Editable && before.kind != AppKind::Own;
+        if (target.hwnd == 0 && before.hwnd != 0) || is_own {
+            return;
+        }
+        // The app did not answer this time. What it said before still holds, above all "this is a password".
+        let knows_nothing = field.state == FieldState::Unknown && field.before.is_none() && field.selection.is_none();
+        if !(knows_nothing && same_window && before.focus_hwnd == target.focus_hwnd) {
+            self.field = field;
+        }
+        self.target = Some(target);
+    }
+
     /// The user's own rule for the app this goes to.
     pub fn rule(&self) -> Option<&AppRule> {
         let exe = &self.target.as_ref()?.exe;
         self.settings.app_rules.iter().find(|rule| !rule.exe.is_empty() && rule.exe.eq_ignore_ascii_case(exe))
+    }
+
+    pub fn method(&self) -> InsertMethod {
+        self.rule().and_then(|rule| rule.method).unwrap_or(self.settings.insert_method)
     }
 
     /// What the engine may know about the app (a setting can forbid it).
@@ -244,7 +286,8 @@ impl Job {
 
     pub fn deadline(&self) -> Option<Now> {
         match self.stage {
-            Stage::Ready | Stage::Closed(_) => None,
+            // Whatever is being typed has its own.
+            Stage::Ready | Stage::Inserting | Stage::Closed(_) => None,
             Stage::Listening => Some(self.until.min(self.last_level_at + MIC_LOST)),
             _ => Some(self.until),
         }
