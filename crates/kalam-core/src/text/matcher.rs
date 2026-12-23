@@ -3,7 +3,7 @@
 //! not get in the way (R53).
 use super::arabic::{clitics, Clitic};
 use super::chars::*;
-use super::tokens::{technical_spans, word_spans, Inside, Span};
+use super::tokens::{word_spans, Span, Starts, Technical};
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
@@ -108,6 +108,7 @@ pub(super) struct Matcher {
     style: Style,
     phrases: Vec<(usize, Phrase)>,
     by_key: BTreeMap<String, Vec<usize>>,
+    starts: Starts,
     /// Sources without a single letter ("،", "😂"): found by their characters.
     symbols: Vec<(usize, String)>,
 }
@@ -133,7 +134,7 @@ struct Here<'t, 's> {
     spans: &'s [Span],
     /// Nothing before this byte may be used: it belongs to the previous match.
     floor: usize,
-    technical: bool,
+    technical: &'s Technical<'t>,
 }
 
 struct Found<'t> {
@@ -145,11 +146,12 @@ struct Found<'t> {
 
 impl Matcher {
     pub fn new<'a>(sources: impl Iterator<Item = &'a str>, style: Style) -> Matcher {
-        let mut matcher = Matcher { style, phrases: vec![], by_key: BTreeMap::new(), symbols: vec![] };
+        let mut matcher = Matcher { style, phrases: vec![], by_key: BTreeMap::new(), starts: Starts::default(), symbols: vec![] };
         for (index, source) in sources.enumerate() {
             match Phrase::parse(source, style) {
                 Some(phrase) => {
                     let slot = matcher.phrases.len();
+                    matcher.starts.add(&phrase.key);
                     matcher.by_key.entry(phrase.key.clone()).or_default().push(slot);
                     matcher.phrases.push((index, phrase));
                 }
@@ -169,16 +171,14 @@ impl Matcher {
     /// Cuts the text into what matched and what lies between. One pass, so nothing that was put in is looked at again.
     pub fn split<'t>(&self, text: &'t str) -> Vec<Part<'t>> {
         let spans = word_spans(text);
-        let technical = technical_spans(text);
-        let mut inside = Inside::new(&technical);
-        let mut parts = vec![];
+        let technical = Technical::new(text);
+            let mut parts = vec![];
         let (mut done, mut i) = (0, 0);
         while i < spans.len() {
             let start = spans[i].start;
-            let is_technical = inside.contains(start);
-            let found = self.find(Here { text, spans: &spans[i..], floor: done, technical: is_technical });
+            let found = self.find(Here { text, spans: &spans[i..], floor: done, technical: &technical });
             let gap_end = found.as_ref().map_or(start, |f| f.start);
-            if !is_technical {
+            if !self.symbols.is_empty() && !technical.contains(start) {
                 self.split_symbols(text, &mut done, gap_end, &mut parts);
             }
             match found {
@@ -193,7 +193,9 @@ impl Matcher {
                 None => i += 1,
             }
         }
-        self.split_symbols(text, &mut done, text.len(), &mut parts);
+        if !self.symbols.is_empty() {
+            self.split_symbols(text, &mut done, text.len(), &mut parts);
+        }
         if done < text.len() {
             parts.push(Part::Text(&text[done..]));
         }
@@ -201,9 +203,6 @@ impl Matcher {
     }
 
     fn split_symbols<'t>(&self, text: &'t str, done: &mut usize, until: usize, parts: &mut Vec<Part<'t>>) {
-        if self.symbols.is_empty() {
-            return;
-        }
         // Everything before the last word has been looked at already.
         let from = text[*done..until].rfind(continues_word).map_or(*done, |at| *done + at);
         for (at, _) in text[from..until].char_indices().map(|(at, c)| (from + at, c)) {
@@ -245,6 +244,11 @@ impl Matcher {
 
     /// Adds one word after the other for as long as some phrase still begins like that.
     fn extend<'t>(&self, here: Here<'t, '_>, clitic: Option<Clitic>, article: &str, first: &str) -> Option<Found<'t>> {
+        // Up to the apostrophe, so that "x's" is still seen as x.
+        let letters = first.chars().filter_map(fold).take_while(|c| *c != '\'').map(lower);
+        if !self.starts.any_with(article.chars().chain(letters)) {
+            return None;
+        }
         let mut said = Phrase { key: article.to_string(), ..Phrase::default() };
         said.push_word(first, self.style);
         let mut best = None;
@@ -286,7 +290,7 @@ impl Matcher {
             let fits = phrase.same_words(said)
                 && text[here.floor..start].ends_with(&phrase.lead)
                 && text[end..].starts_with(&phrase.tail)
-                && (!here.technical || phrase.has_symbols())
+                && (phrase.has_symbols() || !here.technical.contains(start))
                 && clitic.is_none_or(|c| self.may_carry(phrase, c));
             fits.then(|| Found {
                 hit: Hit { index: *index, clitic, possessive: &text[end..end + possessive] },

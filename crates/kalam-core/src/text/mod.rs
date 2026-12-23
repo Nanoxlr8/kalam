@@ -29,6 +29,7 @@ use crate::settings::Settings;
 use crate::types::*;
 use loanwords::Naturalised;
 use phrases::{join, Piece, Replacements, Snippets};
+use std::collections::HashMap;
 
 /// Everything that turns an engine transcript into the final wording: code fences, "الـ" before English words,
 /// loanwords back to Latin letters, replacements, snippets, spoken line breaks. Never adds, removes or re-cases a word to
@@ -64,7 +65,11 @@ pub fn finish_text(raw: &str, settings: &Settings, kind: JobKind) -> String {
 fn latinize(pieces: Vec<Piece>, settings: &Settings) -> Vec<Piece> {
     let replaced = settings.replacements.iter().flat_map(|r| [&r.from, &r.to]);
     let own = Naturalised::new(settings.vocabulary.iter().chain(replaced).map(String::as_str));
-    let spelling = |word: &str| settings.vocabulary.iter().map(|v| v.trim()).find(|v| v.eq_ignore_ascii_case(word)).map(String::from);
+    let mut spellings = HashMap::new();
+    for entry in settings.vocabulary.iter().map(|v| v.trim()) {
+        spellings.entry(entry.to_ascii_lowercase()).or_insert(entry);
+    }
+    let spelling = |word: &str| spellings.get(&word.to_ascii_lowercase()).map(|own| own.to_string());
     pieces
         .into_iter()
         .map(|piece| match piece {

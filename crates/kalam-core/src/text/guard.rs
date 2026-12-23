@@ -343,8 +343,8 @@ fn meta_talk(plain: &str) -> Option<String> {
             "لا يوجد كلام مسموع", "لا يوجد كلام واضح",
         ])
     });
-    let start: String = plain.split(' ').take(20).collect::<Vec<_>>().join(" ");
-    PHRASES.iter().any(|p| has_phrase(&start, p)).then(|| "talks about itself or the recording".into())
+    let end = plain.match_indices(' ').nth(20).map_or(plain.len(), |(at, _)| at);
+    PHRASES.iter().any(|p| has_phrase(&plain[..end], p)).then(|| "talks about itself or the recording".into())
 }
 
 fn has_phrase(text: &str, phrase: &str) -> bool {
@@ -417,16 +417,25 @@ fn looped(words: &[String]) -> Option<String> {
             }
         }
     }
-    let stuck = ids.keys().any(|w| w.chars().count() > 60 && w.chars().collect::<HashSet<_>>().len() <= 3);
-    stuck.then(|| "repeats one letter".into())
+    let is_stuck = |word: &str| {
+        let mut letters = vec![];
+        word.chars().count() > 60
+            && word.chars().all(|c| {
+                if !letters.contains(&c) {
+                    letters.push(c);
+                }
+                letters.len() <= 3
+            })
+    };
+    ids.keys().any(|w| is_stuck(w)).then(|| "repeats one letter".into())
 }
 
 fn is_foreign(text: &str) -> bool {
     let (mut known, mut other) = (0, 0);
-    for c in text.chars().filter(|c| c.is_alphabetic()) {
+    for c in text.chars() {
         if is_arabic_letter(c) || is_latin_letter(c) {
             known += 1;
-        } else {
+        } else if !c.is_ascii() && c.is_alphabetic() {
             other += 1;
         }
     }

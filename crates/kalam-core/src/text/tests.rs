@@ -154,7 +154,8 @@ fn random_text_never_panics() {
         (seed >> 16) as usize % n
     };
     let apps = [AppKind::Generic, AppKind::Terminal, AppKind::Spreadsheet, AppKind::CodeEditor, AppKind::Chat];
-    for _ in 0..20_000 {
+    let rounds = if cfg!(debug_assertions) { 3_000 } else { 100_000 };
+    for _ in 0..rounds {
         let mut make = || (0..next(12)).map(|_| bits[next(bits.len())]).collect::<String>();
         let (raw, before, after) = (make(), make(), make());
         let kind = [SMART, EXACT, JobKind::EditSelection][next(3)];
@@ -200,13 +201,13 @@ fn full_dictionary() -> Settings {
     }
 }
 
-fn time_all(length: usize) -> Vec<(&'static str, Duration)> {
+fn time_all(length: usize, tries: usize) -> Vec<(&'static str, Duration)> {
     let settings = full_dictionary();
     let mut slowest = vec![("finish_text", Duration::ZERO), ("check_output", Duration::ZERO), ("fit_to_caret", Duration::ZERO), ("words + search", Duration::ZERO)];
     for (name, text) in worst_cases(length) {
         let field = Field { before: Some(text.clone()), after: Some(text.clone()), ..Field::default() };
         let run = |work: &dyn Fn()| {
-            let best = (0..3).map(|_| { let start = Instant::now(); work(); start.elapsed() }).min().unwrap_or_default();
+            let best = (0..tries).map(|_| { let start = Instant::now(); work(); start.elapsed() }).min().unwrap_or_default();
             if std::env::var_os("KALAM_TEXT_TIMES").is_some() {
                 println!("{length:>7} {name:<18} {best:?}");
             }
@@ -229,15 +230,17 @@ fn time_all(length: usize) -> Vec<(&'static str, Duration)> {
 #[test]
 fn twenty_thousand_characters_are_quick_and_growth_is_linear() {
     finish("warm up الميتنج");
-    let small = time_all(20_000);
-    let large = time_all(160_000);
-    println!("20,000: {small:?}\n160,000: {large:?}");
+    let (longer, tries) = if cfg!(debug_assertions) { (80_000, 3) } else { (160_000, 8) };
+    let small = time_all(20_000, tries);
+    let large = time_all(longer, tries);
+    println!("20,000: {small:?}\n{longer}: {large:?}");
     for ((name, small), (_, large)) in small.iter().zip(&large) {
         if !cfg!(debug_assertions) {
             assert!(*small < Duration::from_millis(5), "{name} took {small:?}");
         }
-        // Eight times the text: 8x if linear, 64x if quadratic.
+        // Eight times the text: 8x if linear, 64x if quadratic. Four times: 4x or 16x.
         let floor = Duration::from_micros(200);
-        assert!(*large < (*small).max(floor) * 24, "{name}: {small:?} -> {large:?}");
+        let limit = if longer == 80_000 { 11 } else { 24 };
+        assert!(*large < (*small).max(floor) * limit, "{name}: {small:?} -> {large:?}");
     }
 }

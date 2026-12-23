@@ -1,7 +1,7 @@
 //! The little Arabic words that stick to the front of the next one (ال، و، ف، ب، ل، ك), and the space that belongs
 //! between them and an English word: "الـ meeting", "بالـ client", "و email".
 use super::chars::*;
-use super::tokens::{technical_spans, word_spans, Inside};
+use super::tokens::{word_spans, Technical};
 
 /// What was attached in front of a word: "وبال" = و + بال.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,21 +65,27 @@ impl Clitic {
 /// Every way to read the start of `word` as attached words, shortest first, with what is left.
 /// These are only candidates: "وليد" gives و + "ليد", and it is up to the caller to know that it is a name.
 pub(super) fn clitics(word: &str) -> impl Iterator<Item = (Clitic, &str)> {
-    [None, Some('و'), Some('ف')].into_iter().flat_map(move |conjunction| {
-        let rest = match conjunction {
-            Some(c) => strip_letters(word, c.encode_utf8(&mut [0; 4])),
-            None => Some(word),
-        };
+    let joined = first_letter(word).filter(|c| matches!(c, 'و' | 'ف'));
+    let without = joined.and_then(|c| strip_letters(word, c.encode_utf8(&mut [0; 4])));
+    let stems = [(None, Some(word)), (joined, without)].into_iter().filter_map(|(conjunction, rest)| {
+        let rest = rest?;
+        let first = first_letter(rest)?;
+        let may_have_core = matches!(first, 'ا' | 'ب' | 'ل' | 'ك' | 'ع');
+        (may_have_core || conjunction.is_some()).then_some((conjunction, rest, first))
+    });
+    stems.flat_map(|(conjunction, rest, first)| {
         CORES.into_iter().filter_map(move |core| {
-            if conjunction.is_none() && core.is_empty() {
-                return None;
-            }
-            let rest = strip_letters(rest?, core)?;
+            let possible = core.chars().next().map_or(conjunction.is_some(), |c| c == first);
+            let rest = if possible { strip_letters(rest, core)? } else { return None };
             // ل + ال + لينك is written with two lams only: "للينك".
             let core = if core == "ل" && first_visible(rest) == Some('ل') { "لل" } else { core };
             Some((Clitic { conjunction, core }, rest))
         })
     })
+}
+
+fn first_letter(word: &str) -> Option<char> {
+    word.chars().find_map(fold)
 }
 
 /// `word` without the letters of `prefix`, ignoring tashkeel and tatweel. None if nothing would be left.
@@ -103,13 +109,12 @@ pub(super) fn fix_articles(text: &str) -> String {
         return text.to_string();
     }
     let spans = word_spans(text);
-    let technical = technical_spans(text);
-    let mut inside = Inside::new(&technical);
+    let technical = Technical::new(text);
     let mut out = String::with_capacity(text.len() + 32);
     let mut copied = 0;
     for (i, span) in spans.iter().enumerate() {
         let word = &text[span.clone()];
-        if inside.contains(span.start) || !word.starts_with(is_arabic_letter) {
+        if !word.starts_with(is_arabic_letter) {
             continue;
         }
         let next = spans.get(i + 1).map(|n| (&text[span.end..n.start], &text[n.clone()]));
@@ -124,6 +129,9 @@ pub(super) fn fix_articles(text: &str) -> String {
                 _ => continue,
             },
         };
+        if technical.contains(span.start) {
+            continue;
+        }
         out.push_str(&text[copied..span.start]);
         out.push_str(&fixed);
         copied = resume;

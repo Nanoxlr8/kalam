@@ -1,6 +1,6 @@
 //! Taking off what the engine put around the words, hesitation sounds, and the spoken "new line" / "سطر جديد".
 use super::chars::*;
-use super::tokens::{technical_spans, word_spans, Inside};
+use super::tokens::{word_spans, Technical};
 
 /// Code fences and quotes around the whole answer, invisible marks, and odd line ends. The words are not looked at.
 pub(super) fn unwrap_answer(raw: &str) -> String {
@@ -77,8 +77,7 @@ fn without_quotes(text: &str) -> &str {
 /// "اه" stays: in Egypt it means yes. So does "هممم", which people do write on purpose.
 pub(super) fn strip_fillers(text: &str) -> String {
     let spans = word_spans(text);
-    let technical = technical_spans(text);
-    let mut inside = Inside::new(&technical);
+    let technical = Technical::new(text);
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     let mut capitalise = false;
@@ -87,11 +86,11 @@ pub(super) fn strip_fillers(text: &str) -> String {
         let neighbour = |j: Option<usize>| j.and_then(|j| spans.get(j)).map_or("", |s| &text[s.clone()]);
         let joined = text[..span.start].ends_with('-') || text[span.end..].starts_with('-');
         let is_sound =
-            !joined && is_filler(word, neighbour(i.checked_sub(1)), neighbour(Some(i + 1))) && !inside.contains(span.start);
+            !joined && is_filler(word, neighbour(i.checked_sub(1)), neighbour(Some(i + 1))) && !technical.contains(span.start);
         if !is_sound {
             if capitalise {
                 out.push_str(&text[copied..span.start]);
-                push_capitalised(&mut out, word, inside.contains(span.start));
+                push_capitalised(&mut out, word, technical.contains(span.start));
                 copied = span.end;
                 capitalise = false;
             }
@@ -108,6 +107,10 @@ pub(super) fn strip_fillers(text: &str) -> String {
 }
 
 fn is_filler(word: &str, before: &str, after: &str) -> bool {
+    let in_a_sound = |c: char| matches!(c, 'ا' | 'أ' | 'إ' | 'آ' | 'ه' | 'م' | TATWEEL) || "uhermUHERM".contains(c) || is_mark(c);
+    if !word.chars().all(in_a_sound) {
+        return false;
+    }
     let letters: String = word.chars().filter(|c| *c != TATWEEL && !is_mark(*c)).collect();
     if letters.starts_with(is_arabic_letter) {
         return is_arabic_filler(&letters, before, after);
