@@ -15,7 +15,7 @@ Unknown commands get `ok:false`. Field names are the serde names of the Rust typ
 |---|---|---|
 | `init` | – | `{version, settings, keys, mics, engines, local_model, limits, state, data_dir, autostart_blocked}` |
 | `settings.set` | `{patch: {...}}` any subset of `Settings` | the full new `settings` |
-| `key.save` | `{engine: "gemini"\|"groq", key}` | `keys` |
+| `key.save` | `{engine: "gemini"\|"elevenlabs"\|"groq", key}` (`engine` here is the provider) | `keys` |
 | `key.remove` | `{engine}` | `keys` |
 | `key.test` | `{engine, key?}` (no key = the saved one) | – ; answer comes as event `key_test` |
 | `hotkey.capture` | `{}` | `{name: "f8"}` once the user pressed a key or a mouse side button; `{name: null}` on Esc or 10 s |
@@ -31,12 +31,12 @@ Unknown commands get `ok:false`. Field names are the serde names of the Rust typ
 | `stats.home` | – | see below |
 | `stats.usage` | `{period: "today"\|"7d"\|"30d"}` | see below |
 | `copy` | `{text}` | – |
-| `open` | `{what: "data_dir"\|"logs"\|"gemini_key"\|"groq_key"\|"mic_privacy"\|"webview"}` | – |
+| `open` | `{what: "data_dir"\|"logs"\|"gemini_key"\|"elevenlabs_key"\|"groq_key"\|"mic_privacy"\|"webview"}` | – |
 | `local.download` / `local.remove` | – | – ; progress as `local_model` events |
 | `mic.test` | `{on: bool, id: string\|null}` | – ; levels as `mic_level` events |
 | `data.export` / `data.import` | – (native file dialog) | `{saved: bool}` / `settings` |
 
-`keys` is `{"gemini": {"saved": true, "hint": "…x9Qk"}, "groq": {"saved": false, "hint": ""}}`.
+`keys` is `{"gemini": {"saved": true, "hint": "…x9Qk"}, "elevenlabs": {"saved": false, "hint": ""}, "groq": {...}}`.
 `mics` is `[{"id": "...", "name": "...", "is_default": true, "bluetooth": false}]`.
 `engines` is `[EngineHealth]`, `local_model` is `LocalModelState`, `state` is `{"phase": "idle", "id": null}`
 with phase one of `idle arming listening working done held notice error`.

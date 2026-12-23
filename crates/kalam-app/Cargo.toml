@@ -5,6 +5,10 @@ edition.workspace = true
 publish.workspace = true
 description = "Kalam for Windows"
 
+[lib]
+name = "kalam_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "Kalam"
 path = "src/main.rs"
