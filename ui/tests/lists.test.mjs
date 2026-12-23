@@ -143,9 +143,9 @@ test('refused by the app: the row stays with its words and is sent again', async
 test('empty snippets offer an example to start from', async () => {
   const page = await visit('snippets', 'empty');
   await button(page, page.words.snip_example).click();
-  assert.deepEqual(await rows(page), [[page.words.snip_example_trigger, '']]);
+  assert.deepEqual(await rows(page), [[page.words.snip_say_ph, '']]);
   await page.keyboard.type('me@example.com');
-  await settled(page, 'snippets', [{ trigger: page.words.snip_example_trigger, text: 'me@example.com' }]);
+  await settled(page, 'snippets', [{ trigger: page.words.snip_say_ph, text: 'me@example.com' }]);
   await page.done();
 });
 

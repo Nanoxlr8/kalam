@@ -150,7 +150,7 @@
       K.input({ class: 'field col-key', 'aria-label': t('snip_say'), value: row.now.trigger, placeholder: t('snip_say_ph'), oninput: (e) => change({ trigger: e.target.value }) }),
       K.textarea({ class: 'field area col-value', 'aria-label': t('snip_type'), value: row.now.text, placeholder: t('snip_type_ph'), oninput: (e) => change({ text: e.target.value }) }),
     ], [h('span', { class: 'col-key' }, t('snip_say')), h('span', { class: 'col-value' }, t('snip_type'))], () => K.empty('snippets', t('snip_empty'), t('snip_empty_text'),
-      K.button(t('snip_example'), () => view.add({ trigger: t('snip_example_trigger') }, 'textarea'), { iconName: 'plus' })));
+      K.button(t('snip_example'), () => view.add({ trigger: t('snip_say_ph') }, 'textarea'), { iconName: 'plus' })));
     return [
       K.pageHead(t('snippets'), t('snip_lead'), K.button(t('snip_add'), () => view.add(), { kind: 'primary', iconName: 'plus' })),
       view.el,

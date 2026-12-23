@@ -8,7 +8,7 @@ window.KalamStrings = {
     theme_to_dark: 'Switch to dark', theme_to_light: 'Switch to light',
 
     // general
-    start: 'Start', stop: 'Stop', cancel: 'Cancel', retry: 'Try again', try_again: 'Try again', undo: 'Undo', saved: 'Saved', deleted: 'Deleted',
+    start: 'Start', stop: 'Stop', cancel: 'Cancel', try_again: 'Try again', undo: 'Undo', saved: 'Saved', deleted: 'Deleted',
     copy: 'Copy', copied: 'Copied', copy_literal: 'Copy exact words', copied_literal: 'Exact words copied', delete: 'Delete', remove: 'Remove',
     open: 'Open', show: 'Show', next: 'Next', back: 'Back', dismiss: 'Dismiss', today: 'Today', yesterday: 'Yesterday',
     no_answer: 'No answer. Check your connection and try again.',
@@ -36,11 +36,11 @@ window.KalamStrings = {
     mode_rewrite: 'Rewrite', mode_rewrite_note: 'Turns it into clear, polished writing with the same facts.',
     last: 'Last dictation', last_empty: 'The last thing you say will show here, ready to copy.',
     speed: 'Speed', speed_note: 'from key up to text', speed_empty: 'Dictate something to see how fast it is.', speed_chart: 'Your latest dictations, oldest to newest',
-    usually: 'Usually', slowest: 'Slowest 10%',
+    usually: 'Usually',
     time_saved: 'saved over typing', streak: { one: 'day in a row', other: 'days in a row' },
     total_so_far: '{words} so far, {time} saved',
     days_chart: 'Words per day, last {n} days',
-    engines: 'Engines', engine_settings: 'Engine settings', engine_ready: 'Ready', engine_no_key: 'No key', engine_not_installed: 'Not installed', engine_soon: 'Back in a moment', engine_resting: 'Back at {time}',
+    engine_settings: 'Engine settings', engine_no_key: 'No key', engine_not_installed: 'Not installed', engine_soon: 'Back in a moment', engine_resting: 'Back at {time}',
     pending_note: {
       one: '1 recording is waiting for the internet. It will be written by itself.',
       other: '{n} recordings are waiting for the internet. They will be written by themselves.',
@@ -80,7 +80,7 @@ window.KalamStrings = {
     // snippets
     snip_lead: 'Say a short phrase and Kalam types the whole text. Works alone or in the middle of a sentence.',
     snip_add: 'New snippet', snip_say: 'When I say', snip_type: 'Kalam types', snip_say_ph: 'my email', snip_type_ph: 'The full text, as many lines as you like',
-    snip_empty: 'No snippets yet', snip_empty_text: 'Good for your email, address, bank details or a reply you send all the time.', snip_example: 'Start with “my email”', snip_example_trigger: 'my email',
+    snip_empty: 'No snippets yet', snip_empty_text: 'Good for your email, address, bank details or a reply you send all the time.', snip_example: 'Start with “my email”',
     need_trigger: 'Add the phrase you will say, and it saves.', need_text: 'Add the text to type, and it saves.', taken_trigger: 'Another snippet already uses this phrase.',
 
     // dictionary
@@ -130,7 +130,7 @@ window.KalamStrings = {
     provider_elevenlabs: 'ElevenLabs', provider_elevenlabs_note: 'Recommended backup for when Google is slow or full. Very good with Egyptian and English together. Its free plan is for personal use; work needs a paid one.',
     provider_groq: 'Groq', provider_groq_note: 'One more free backup, used when the others can’t answer.',
     provider_local: 'Offline engine', provider_local_note: 'Runs on this PC. Works without internet, and nothing leaves the PC.',
-    key_label: '{name} key', key_ph: 'Paste the key here', key_save: 'Save', key_get: 'Get a free key', key_test: 'Test', key_replace: 'Replace', key_remove_sure: 'Remove the key?', key_removed: 'Key removed.',
+    key_label: '{name} key', key_ph: 'Paste the key here', key_save: 'Save', key_get: 'Get a free key', key_replace: 'Replace', key_remove_sure: 'Remove the key?', key_removed: 'Key removed.',
     key_testing: 'Checking the key…', key_works: 'It works. Answered in {time}.', key_failed: 'The key did not pass.', key_save_anyway: 'Save it anyway', key_other_provider: 'This key is from {name}. Paste it in its own box.',
     free_tier_note: 'With a free key, Google may use your recordings to improve its products, and people may review them. For client work or anything private, use a paid key or the offline engine.',
     local_download: 'Download ({size} MB)', local_downloading: 'Downloading the offline engine', local_ready: 'Installed', local_remove_sure: 'Delete it from this PC?', local_failed: 'The download failed.',
@@ -185,7 +185,7 @@ window.KalamStrings = {
     theme_to_dark: 'خليه غامق', theme_to_light: 'خليه فاتح',
 
     // general
-    start: 'ابدأ', stop: 'خلصت', cancel: 'إلغاء', retry: 'جرّب تاني', try_again: 'جرّب تاني', undo: 'تراجع', saved: 'اتحفظ', deleted: 'اتمسح',
+    start: 'ابدأ', stop: 'خلصت', cancel: 'إلغاء', try_again: 'جرّب تاني', undo: 'تراجع', saved: 'اتحفظ', deleted: 'اتمسح',
     copy: 'انسخ', copied: 'اتنسخ', copy_literal: 'انسخ الكلام الحرفي', copied_literal: 'الكلام الحرفي اتنسخ', delete: 'امسح', remove: 'شيل',
     open: 'افتح', show: 'وريني', next: 'التالي', back: 'رجوع', dismiss: 'إخفاء', today: 'النهارده', yesterday: 'امبارح',
     no_answer: 'مفيش رد. اتأكد من النت وجرّب تاني.',
@@ -214,11 +214,11 @@ window.KalamStrings = {
     mode_rewrite: 'صياغة', mode_rewrite_note: 'بيحوّل كلامك لنص مرتب ومظبوط، بنفس المعلومات.',
     last: 'آخر إملاء', last_empty: 'آخر حاجة تقولها هتظهر هنا، جاهزة للنسخ.',
     speed: 'السرعة', speed_note: 'من ما تسيب الزرار لحد النص', speed_empty: 'قول أي حاجة وهتشوف السرعة هنا.', speed_chart: 'آخر مرات الإملاء، من القديم للجديد',
-    usually: 'في العادي', slowest: 'أبطأ 10%',
+    usually: 'في العادي',
     time_saved: 'وفّرتها عن الكتابة', streak: { few: 'أيام ورا بعض', other: 'يوم ورا بعض' },
     total_so_far: '{words} لحد دلوقتي، ووفّرت {time}',
     days_chart: 'الكلمات في اليوم، آخر {n} يوم',
-    engines: 'المحركات', engine_settings: 'إعدادات المحركات', engine_ready: 'جاهز', engine_no_key: 'محتاج مفتاح', engine_not_installed: 'مش متثبت', engine_soon: 'راجع حالًا', engine_resting: 'راجع {time}',
+    engine_settings: 'إعدادات المحركات', engine_no_key: 'محتاج مفتاح', engine_not_installed: 'مش متثبت', engine_soon: 'راجع حالًا', engine_resting: 'راجع {time}',
     pending_note: {
       one: 'في تسجيل واحد مستني النت، وهيتكتب لوحده.', two: 'في تسجيلين مستنيين النت، وهيتكتبوا لوحدهم.',
       few: 'في {n} تسجيلات مستنية النت، وهتتكتب لوحدها.', other: 'في {n} تسجيل مستني النت، وهيتكتبوا لوحدهم.',
@@ -258,7 +258,7 @@ window.KalamStrings = {
     // snippets
     snip_lead: 'قول كلمة قصيرة وكلام يكتب بدالها النص كله. بتشتغل لوحدها أو في نص الجملة.',
     snip_add: 'اختصار جديد', snip_say: 'لما أقول', snip_type: 'كلام يكتب', snip_say_ph: 'ايميلي', snip_type_ph: 'النص كامل، على قد ما تحب من سطور',
-    snip_empty: 'لسه مفيش اختصارات', snip_empty_text: 'تنفع لإيميلك أو عنوانك أو رقم الحساب أو رد بتبعته كل شوية.', snip_example: 'ابدأ بـ «ايميلي»', snip_example_trigger: 'ايميلي',
+    snip_empty: 'لسه مفيش اختصارات', snip_empty_text: 'تنفع لإيميلك أو عنوانك أو رقم الحساب أو رد بتبعته كل شوية.', snip_example: 'ابدأ بـ «ايميلي»',
     need_trigger: 'اكتب الكلمة اللي هتقولها وهيتحفظ لوحده.', need_text: 'اكتب النص المطلوب وهيتحفظ لوحده.', taken_trigger: 'في اختصار تاني بنفس الكلمة.',
 
     // dictionary
@@ -308,7 +308,7 @@ window.KalamStrings = {
     provider_elevenlabs: 'ElevenLabs', provider_elevenlabs_note: 'احتياطي ننصحك بيه لما جوجل يبطّأ أو يوصل للحد. شاطر جدًا في المصري مع الإنجليزي. الباقة المجانية للاستخدام الشخصي بس، والشغل محتاج باقة مدفوعة.',
     provider_groq: 'Groq', provider_groq_note: 'احتياطي مجاني كمان، بيدخل لما الباقي ما يردش.',
     provider_local: 'محرك من غير نت', provider_local_note: 'شغال على الجهاز نفسه. مش محتاج نت، ومفيش حاجة بتخرج من الجهاز.',
-    key_label: 'مفتاح {name}', key_ph: 'الزق المفتاح هنا', key_save: 'احفظ', key_get: 'هات مفتاح مجاني', key_test: 'جرّبه', key_replace: 'غيّره', key_remove_sure: 'تشيل المفتاح؟', key_removed: 'المفتاح اتشال.',
+    key_label: 'مفتاح {name}', key_ph: 'الزق المفتاح هنا', key_save: 'احفظ', key_get: 'هات مفتاح مجاني', key_replace: 'غيّره', key_remove_sure: 'تشيل المفتاح؟', key_removed: 'المفتاح اتشال.',
     key_testing: 'بتأكد من المفتاح…', key_works: 'شغال. رد في {time}.', key_failed: 'المفتاح ما نفعش.', key_save_anyway: 'احفظه برضه', key_other_provider: 'المفتاح ده بتاع {name}. الزقه في خانته.',
     free_tier_note: 'بالمفتاح المجاني، جوجل ممكن يستخدم تسجيلاتك في تحسين منتجاته، وممكن ناس تراجعها. لشغل العملا أو أي حاجة خاصة، استخدم مفتاح مدفوع أو المحرك اللي من غير نت.',
     local_download: 'نزّله ({size} ميجا)', local_downloading: 'بينزّل المحرك', local_ready: 'متثبت', local_remove_sure: 'تمسحه من الجهاز؟', local_failed: 'التنزيل ما كملش.',

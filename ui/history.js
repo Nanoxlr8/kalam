@@ -122,7 +122,7 @@
     const literal = row.literal && row.literal !== row.text;
     return h('div', { class: 'row-actions' },
       row.has_audio && act('play', 'play', t('play'), 'P'),
-      row.has_audio && !isRunning(row) && act('retry', 'retry', t('retry'), 'R'),
+      row.has_audio && !isRunning(row) && act('retry', 'retry', t('try_again'), 'R'),
       row.text && act('correct', 'edit', t('correct'), 'E'),
       literal && act('literal', 'literal', t('copy_literal')),
       row.text && act('copy', 'copy', t('copy'), 'C'),

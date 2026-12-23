@@ -136,7 +136,7 @@
   }
 
   const retryButton = (row, retry) => row.has_audio
-    && K.button(t('retry'), (event) => K.busy(event.currentTarget, () => retry(row)), { iconName: 'retry' });
+    && K.button(t('try_again'), (event) => K.busy(event.currentTarget, () => retry(row)), { iconName: 'retry' });
 
   const lastActions = (row, retry) => (row.text ? [
     K.button(t('copy'), () => K.copyRow(row.id, false), { iconName: 'copy' }),
@@ -154,7 +154,7 @@
       K.sparkline(latency.recent, K.ms, t('speed_chart')),
       h('dl', { class: 'pairs' },
         latency.p50 ? h('div', null, h('dt', null, t('usually')), h('dd', { class: 'num' }, K.ms(latency.p50))) : null,
-        latency.p90 ? h('div', null, h('dt', null, t('slowest')), h('dd', { class: 'num' }, K.ms(latency.p90))) : null)];
+        latency.p90 ? h('div', null, h('dt', null, t('col_slow')), h('dd', { class: 'num' }, K.ms(latency.p90))) : null)];
   }
 
   K.dayBars = (days) => K.bars(days.map((day, i) => {
@@ -193,7 +193,7 @@
     const rest = engine.until - Date.now();
     if (rest > 0) return { level: 'rest', text: rest < 60000 ? t('engine_soon') : t('engine_resting', { time: K.time(engine.until / 1000) }) };
     if (engine.p50_ms) return { level: 'ok', text: K.ms(engine.p50_ms) };
-    return { level: 'ok', text: t('engine_ready') };
+    return { level: 'ok', text: t('phase_idle') };
   };
 
   /** Engines in the order they are tried. An engine the settings do not mention yet goes last. */
@@ -204,7 +204,7 @@
   };
 
   function engineStrip() {
-    return [h('ul', { 'aria-label': t('engines') }, K.orderedEngines().map((engine) => {
+    return [h('ul', { 'aria-label': t('tab_engines') }, K.orderedEngines().map((engine) => {
       const { level, text } = K.engineStatus(engine);
       return h('li', { class: level, title: engine.last_error || engine.model }, h('i', { class: 'dot' }), h('b', null, K.engineName(engine.engine)), h('small', { class: 'num' }, text));
     })), K.iconButton('settings', t('engine_settings'), () => K.goto('settings', 'engines'))];

@@ -270,7 +270,7 @@
     function savedView() {
       return [
         h('span', { class: 'key-hint' }, icon('check'), h('bdi', { dir: 'ltr' }, K.state.keys[engine].hint)),
-        K.button(t('key_test'), test),
+        K.button(t('mic_test'), test),
         K.button(t('key_replace'), () => { replacing = true; draw(); area.querySelector('input').focus(); }),
         K.confirmButton(K.button(t('remove'), null, { kind: 'quiet-danger' }), t('key_remove_sure'), remove),
       ];

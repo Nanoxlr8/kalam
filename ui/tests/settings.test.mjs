@@ -214,7 +214,7 @@ test('keys: test the saved one, replace and cancel, remove after asking', async 
   const page = await settings('engines');
   const box = page.locator('.key-box').first();
   const press = (name) => box.getByRole('button', { name, exact: true }).click();
-  await press(page.words.key_test);
+  await press(page.words.mic_test);
   await box.locator('.key-status.good').waitFor();
   assert.deepEqual(await page.sent('key.test'), [{ engine: 'gemini' }]);
   await press(page.words.key_replace);

@@ -91,7 +91,7 @@ test('a failure stays on screen with the reason and Try again; the last good tex
   assert.ok((await page.reads('.notices .note')).includes(page.words.fail_offline));
   assert.equal(await page.reads('.last .words'), before);
   await page.evaluate(() => { const call = window.K.call; window.K.call = (cmd, ...rest) => { if (cmd !== 'history.retry') return call(cmd, ...rest); window.retried = rest[0]; return Promise.resolve(); }; });
-  await button(page, page.words.retry).first().click();
+  await button(page, page.words.try_again).first().click();
   assert.ok((await page.reads('.notices .note')).includes(page.words.row_working));
   assert.deepEqual(await page.evaluate(() => window.retried), { id: 5000 });
   await page.app('row', newRow(5000, { text: 'saved after all', words: 3, outcome: { code: 'verified' } }));
