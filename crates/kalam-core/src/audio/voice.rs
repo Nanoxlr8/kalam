@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-/// A pause this long is a good place to commit what was said so far.
+/// A pause this long is a good place to commit what was said so far (literal mode), or to cut a very long dictation.
 pub const PAUSE: Duration = Duration::from_millis(400);
 /// Sustained peak (1.0 = full scale) under which a recording without any voice holds nothing worth sending: -50 dBFS,
 /// some 8 dB below the peaks of a -55 dBFS whisper.
