@@ -106,6 +106,7 @@ fn notepad_and_edge_get_the_text() {
     edge.wait_for("textarea", &format!("{LETTER} جملة رقم 2 تمام."));
     assert_eq!(win32::focus_now().root, edge.program.window);
     expect_clipboard("mine");
+    println!("in Edge: {:?}, now {:?}", app.rows().iter().map(|row| row.outcome.clone()).collect::<Vec<_>>(), Kalam::new().look(new_id()).field);
     let row = app.last_row("typed", ms(1000), is_typed);
     assert_eq!((row.app.as_str(), row.outcome), ("msedge.exe", Some(InsertOutcome::Verified)));
     assert_eq!(app.mock.violations(), Vec::<String>::new());

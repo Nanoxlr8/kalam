@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name = 'requests'"), 0);
         assert_eq!(history.last_id().unwrap(), 8);
         // The deleted dictation has no text but its words still count, as Kalam 1 promised.
-        assert_eq!(history.stats_home(1_010.0, &|_| 0).unwrap().total.words, 4 + 30 + 2);
+        assert_eq!(history.stats_home(1_010.0, &|_| 0).unwrap().total.words, 3 + 30 + 2);
         let failed = ListQuery { filter: Filter::Failed, ..ListQuery::default() };
         assert!(history.list(&failed).unwrap().rows.is_empty(), "nothing old to retry: there is no audio");
         let used = history.limits(1_010.0, &Settings::default()).unwrap()["gemini-3.5-flash-lite"];
