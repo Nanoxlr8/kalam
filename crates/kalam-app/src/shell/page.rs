@@ -254,6 +254,7 @@ impl App {
                         mic_id: own.mic_id.clone(),
                         mic_name: own.mic_name.clone(),
                         pill_pos: own.pill_pos,
+                        pill_places: own.pill_places.clone(),
                         autostart: own.autostart,
                         onboarded: own.onboarded,
                         ..loaded.settings

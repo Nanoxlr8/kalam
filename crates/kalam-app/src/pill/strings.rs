@@ -164,6 +164,14 @@ impl Lang {
                 ["Could not open {}", "ما عرفتش أفتح {}"],
                 ["Could not open the microphone", "ما عرفتش أفتح المايك"],
             ),
+            FailReason::MicBlocked => self
+                .pick("Windows blocks the microphone. Allow it in Privacy settings.", "ويندوز قافل المايك. اسمح بيه من إعدادات الخصوصية.")
+                .into(),
+            FailReason::MicBusy(mic) => named(
+                mic,
+                ["Another app is using {}", "برنامج تاني ماسك {}"],
+                ["Another app is using the microphone", "برنامج تاني ماسك المايك"],
+            ),
             FailReason::MicSilent(mic) => named(
                 mic,
                 ["No sound from {}. Is it muted?", "مفيش صوت جاي من {}. مقفول؟"],

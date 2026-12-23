@@ -6,7 +6,7 @@ use crate::input::{Hotkeys, InputEvent, InputThread};
 use crate::insert::{InsertDone, InsertThread};
 use crate::log;
 use crate::os::{self, clock, instance, keepalive, theme, Folders};
-use crate::pill::{Pill, PillLook};
+use crate::pill::{Moved, Pill, PillLook};
 use crate::tray::{Tray, TrayCommand, TrayLook};
 use crate::window::{Look, MainWindow, Placement, WindowEvent};
 use kalam_core::data::{HistoryRow, Store};
@@ -36,6 +36,8 @@ use queue::{Queue, WM_QUEUE};
 
 type Error = Box<dyn std::error::Error>;
 
+/// For the workers to finish when Kalam quits.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
 const WEBVIEW_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 const TICK_TIMER: usize = 1;
 const TICK_MS: u32 = 100;
@@ -51,7 +53,7 @@ pub enum Event {
     Engine(EngineEvent),
     Inserted(InsertDone),
     Pill(PillButton),
-    PillMoved([i32; 2]),
+    PillMoved(Moved),
     Tray(TrayCommand),
     Window(WindowEvent),
     /// Straight to the orchestrator.
@@ -127,9 +129,17 @@ pub fn run(folders: Folders, hidden: bool) -> Result<(), Error> {
             DispatchMessageW(&message);
         }
     }
+    // Whatever a driver or another program does, quitting ends.
+    std::thread::spawn(|| {
+        std::thread::sleep(PATIENCE);
+        log!("a worker did not stop; leaving anyway");
+        std::process::exit(0);
+    });
     // Dropping the app stops the workers and closes the queue of the data thread, which then finishes what it has.
     let app = APP.with(|slot| slot.borrow_mut().take());
     if let Some(app) = app {
+        // Gives the user's clipboard back.
+        app.insert.shutdown();
         app.engine.shutdown();
         app.page.0.close();
     }
@@ -384,19 +394,23 @@ fn engine_config(settings: &Settings, keys: &Keys, folders: &Folders) -> EngineC
 fn pill_look(settings: &Settings) -> PillLook {
     PillLook {
         lang: settings.ui_lang.clone(),
-        dark: theme::is_dark(&settings.ui_theme),
+        theme: settings.ui_theme.clone(),
         mode: settings.pill,
         hotkey: settings.hotkey.clone(),
         pos: settings.pill_pos,
+        places: settings.pill_places.clone(),
     }
 }
 
 fn tray_look(settings: &Settings, mics: &[Mic], paused: bool, recording: bool) -> TrayLook {
     TrayLook {
         lang: settings.ui_lang.clone(),
+        theme: settings.ui_theme.clone(),
+        hotkey: settings.hotkey.clone(),
         mode: settings.mode,
         mics: mics.to_vec(),
         mic_id: settings.mic_id.clone(),
+        mic_name: settings.mic_name.clone(),
         autostart: settings.autostart,
         paused,
         recording,

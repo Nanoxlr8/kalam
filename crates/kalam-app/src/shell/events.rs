@@ -18,7 +18,9 @@ impl App {
             Event::Engine(event) => self.on_engine(event),
             Event::Inserted(done) => self.feed(Input::Inserted { id: done.id, outcome: done.outcome, ms: done.ms }),
             Event::Pill(button) => self.feed(Input::PillClicked(button)),
-            Event::PillMoved(place) => self.change_settings(json!({ "pill_pos": place }), None),
+            Event::PillMoved(moved) => {
+                self.change_settings(json!({ "pill_pos": moved.pos, "pill_places": moved.places }), None);
+            }
             Event::Tray(command) => self.on_tray(command),
             Event::Window(event) => self.on_window(event),
             Event::Feed(input) => self.feed(input),
@@ -181,7 +183,7 @@ impl App {
             TrayCommand::Autostart(on) => self.change_settings(json!({ "autostart": on }), None),
             TrayCommand::ResetPill => {
                 self.pill.reset_position();
-                self.change_settings(json!({ "pill_pos": Value::Null }), None);
+                self.change_settings(json!({ "pill_pos": null, "pill_places": {} }), None);
             }
             TrayCommand::Quit => self.quit(),
         }
