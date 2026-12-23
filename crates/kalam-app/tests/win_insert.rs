@@ -200,6 +200,16 @@ mod gui {
     fn the_text_follows_the_field_not_the_focus() {
         let Some(_desktop) = desktop() else { return };
         let (first, second, kalam) = (Helper::target(), Helper::target(), Kalam::new());
+        {
+            second.focus(EDIT);
+            let state = |vk: i32| unsafe { GetAsyncKeyState(vk) };
+            state(0x51);
+            user_presses(&[(VIRTUAL_KEY(0x51), false), (VIRTUAL_KEY(0x51), true)]);
+            println!("DIAG at once {:x} {:x}", state(0x51), state(0x51));
+            user_presses(&[(VIRTUAL_KEY(0x51), false), (VIRTUAL_KEY(0x51), true)]);
+            std::thread::sleep(ms(100));
+            println!("DIAG later {:x}", state(0x51));
+        }
         for which in [EDIT, DRAWN] {
             first.clear();
             second.clear();
@@ -563,6 +573,9 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
                 assert_eq!(place.field.state, FieldState::Editable, "{field} {round}: {:?}", place.field);
                 let done = kalam.put(&place, &more);
                 println!("Edge {field} {round}: {:?} {:.1} ms", done.outcome, done.ms);
+                if done.outcome != InsertOutcome::Verified {
+                    println!("before: {:?}\nnow: {:?}", place.field, kalam.look(new_id()).field);
+                }
                 assert!(arrived(&done), "{field} {round}: {done:?} {:?}", place.field);
                 wanted += &more;
                 edge.wait_for(field, &wanted);
@@ -642,9 +655,10 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
         }
         for (i, (host, class)) in hosts.into_iter().enumerate() {
             let file = temp_folder("terminal").join(format!("{i}.txt"));
-            // Waits for one line and writes it to a file.
+            // Waits for one line and writes it to a file. Read-Host reads Unicode like every shell does; programs that read
+            // bytes get "?" for Arabic from a console with an old code page, whoever types it.
             let script = temp_folder("terminal").join("read.ps1");
-            std::fs::write(&script, "$x = [Console]::ReadLine(); [IO.File]::WriteAllText($args[0], $x)").unwrap();
+            std::fs::write(&script, "$x = Read-Host; [IO.File]::WriteAllText($args[0], $x)").unwrap();
             let line = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File {} {}", script.display(), file.display());
             let program = launch_from_shell(&host, &line, class);
             std::thread::sleep(ms(5000));
