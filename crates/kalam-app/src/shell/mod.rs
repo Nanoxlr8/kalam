@@ -213,11 +213,11 @@ unsafe extern "system" fn on_message(hwnd: HWND, message: u32, wparam: WPARAM, l
 }
 
 fn keys_of(store: &Store) -> Keys {
-    Keys(store.secrets.all().clone())
+    Keys(store.secrets.all())
 }
 
 /// Turns a worker's reports into events of the queue.
-fn report<T>(queue: &Queue<Event>, wrap: fn(T) -> Event) -> impl Fn(T) + Send + Sync + 'static {
+fn report<T: 'static>(queue: &Queue<Event>, wrap: fn(T) -> Event) -> impl Fn(T) + Send + Sync + 'static {
     let queue = queue.clone();
     move |event| queue.send(wrap(event))
 }

@@ -33,6 +33,8 @@ impl App {
         match event {
             InputEvent::Down(key, at) => self.feed_at(self.moment(at), Input::HotkeyDown(key)),
             InputEvent::Up(key, at) => self.feed_at(self.moment(at), Input::HotkeyUp(key)),
+            InputEvent::TapOnly(key) => log!("hotkey {key:?}: the app in front runs as administrator, so this counts as a tap"),
+            InputEvent::TakeBack(key) => self.feed(Input::HotkeyTakenBack(key)),
             InputEvent::Esc => self.feed(Input::Esc),
             InputEvent::Locked | InputEvent::Suspend => self.feed(Input::Interrupted),
             InputEvent::Unlocked => {}
@@ -134,10 +136,15 @@ impl App {
                 self.tell_whether_a_key_is_missing();
             }
             EngineEvent::NetworkBack => self.feed(Input::NetworkBack),
-            EngineEvent::Attempt(attempt) => {
+            EngineEvent::Attempt { id, engine, model, audio_secs, end } => {
                 let page = self.page.clone();
                 self.disk.run(move |store| {
-                    if let Err(error) = attempt.save(&mut store.history, clock::now()) {
+                    let now = clock::now();
+                    let saved = match &end {
+                        None => store.history.attempt_sent(now, id, &engine, &model, audio_secs),
+                        Some(end) => store.history.attempt_ended(now, id, &engine, &model, audio_secs, end),
+                    };
+                    if let Err(error) = saved {
                         log!("attempt not saved: {error}");
                     }
                     if page.0.is_open() {
