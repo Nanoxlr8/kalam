@@ -152,7 +152,8 @@ impl World {
         let at = self.now.saturating_sub([0, 0, 0, 400][self.rng.below(3)]);
         let input = match self.rng.below(99) {
             0..=34 => Input::HotkeyDown(key),
-            35..=59 => Input::HotkeyUp(key),
+            35..=54 => Input::HotkeyUp(key),
+            55..=59 => Input::HotkeyTakenBack(key),
             60..=64 => Input::Esc,
             65..=89 => self.click(),
             90..=91 => Input::Interrupted,
@@ -368,6 +369,14 @@ impl World {
                 }
                 self.seen.insert("abort");
             }
+            Effect::Discard { id } => {
+                ensure!(self.capture != Some(id), "{id} is deleted while it records");
+                ensure!(self.insert.is_none_or(|(insert, _)| insert != id), "{id} is deleted while it is typed");
+                // Any later effect about it is an error, because it is unknown from now on.
+                let track = self.jobs.remove(&id).ok_or("the unknown is deleted")?;
+                ensure!(!track.answered && !track.has_text, "{id}: its text is deleted");
+                self.seen.insert("discard");
+            }
             Effect::EngineFinish { id, voiced_secs } => {
                 let track = self.known(id)?;
                 ensure!(track.begun && !track.finished, "{id} finished out of turn");
@@ -562,6 +571,7 @@ fn no_order_of_events_breaks_the_promises() {
         "abort",
         "cancelled",
         "copy",
+        "discard",
         "empty",
         "failed",
         "held",

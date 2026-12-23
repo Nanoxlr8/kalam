@@ -33,18 +33,28 @@ pub(crate) struct Net {
 struct Routes {
     proxies: Matcher,
     tls: tokio_native_tls::TlsConnector,
+    /// The same with HTTP/2 on offer. Kept, because making one reads the certificates of the whole system.
+    https: native_tls::TlsConnector,
     http: reqwest::Client,
 }
 
 impl Routes {
     fn new(connect: Duration) -> Result<Rc<Routes>, String> {
-        let tls = native_tls::TlsConnector::new().map_err(|e| format!("TLS: {e}"))?;
-        Ok(Rc::new(Routes { proxies: Matcher::from_system(), tls: tls.into(), http: http_client(connect)? }))
+        let failed = |e| format!("TLS: {e}");
+        let tls = native_tls::TlsConnector::new().map_err(failed)?;
+        let https = native_tls::TlsConnector::builder().request_alpns(&["h2", "http/1.1"]).build().map_err(failed)?;
+        Routes::with(connect, tls.into(), https)
+    }
+
+    fn with(connect: Duration, tls: tokio_native_tls::TlsConnector, https: native_tls::TlsConnector) -> Result<Rc<Routes>, String> {
+        let http = http_client(connect, &https)?;
+        Ok(Rc::new(Routes { proxies: Matcher::from_system(), tls, https, http }))
     }
 }
 
-fn http_client(connect: Duration) -> Result<reqwest::Client, String> {
+fn http_client(connect: Duration, tls: &native_tls::TlsConnector) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .tls_backend_preconfigured(tls.clone())
         .connect_timeout(connect)
         .tcp_nodelay(true)
         .pool_idle_timeout(Duration::from_secs(90))
@@ -68,12 +78,13 @@ impl Net {
 
     /// A client without any open connection, for when the shared one may be stuck.
     pub fn fresh_http(&self) -> reqwest::Client {
-        http_client(self.connect).unwrap_or_else(|_| self.http())
+        http_client(self.connect, &self.routes.borrow().https).unwrap_or_else(|_| self.http())
     }
 
     /// Forgets every pooled connection. Requests under way keep theirs.
     pub fn renew(&self) {
-        if let Ok(routes) = Routes::new(self.connect) {
+        let old = self.routes.borrow().clone();
+        if let Ok(routes) = Routes::with(self.connect, old.tls.clone(), old.https.clone()) {
             self.routes.replace(routes);
         }
     }

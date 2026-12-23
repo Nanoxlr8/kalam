@@ -247,7 +247,7 @@ fn describe(asked: &Asked) -> Result<(Value, f32), String> {
     }
     let mut body: Value = serde_json::from_slice(&asked.body).map_err(|e| format!("not JSON: {e}"))?;
     let mut secs = 0.0;
-    if let Some(parts) = body["contents"][0]["parts"].as_array_mut() {
+    if let Some(parts) = body.pointer_mut("/contents/0/parts").and_then(Value::as_array_mut) {
         for part in parts {
             let Some(data) = part["inlineData"]["data"].as_str() else { continue };
             let ogg = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;

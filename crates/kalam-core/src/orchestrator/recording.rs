@@ -8,6 +8,8 @@ use std::sync::Arc;
 /// A key that repeats while held repeats at least this often, even with the accessibility delays of Windows. A press
 /// after a longer gap is a new one whose release got lost.
 const KEY_GAP: Duration = Duration::from_millis(2500);
+/// A press with this much speech behind it was no slip, whatever anyone says.
+const REAL_SPEECH_SECS: f32 = 1.0;
 /// Longest step between two level reports that is counted as sound.
 const LEVEL_GAP: Duration = Duration::from_millis(100);
 
@@ -15,17 +17,24 @@ const LEVEL_GAP: Duration = Duration::from_millis(100);
 #[derive(Debug, Default)]
 pub(super) struct Keys {
     last_down: [Option<Now>; 3],
+    /// The dictation or "paste last" that the key began with this press.
+    began: [Option<JobId>; 3],
 }
 
 impl Keys {
     /// False for a repeat.
     fn press(&mut self, key: HotkeyId, at: Now) -> bool {
         let before = self.last_down[key as usize].replace(at);
-        before.is_none_or(|last| at.saturating_sub(last) > KEY_GAP)
+        let is_new = before.is_none_or(|last| at.saturating_sub(last) > KEY_GAP);
+        if is_new {
+            self.began[key as usize] = None;
+        }
+        is_new
     }
 
     fn release(&mut self, key: HotkeyId) {
         self.last_down[key as usize] = None;
+        self.began[key as usize] = None;
     }
 }
 
@@ -47,24 +56,68 @@ impl Orchestrator {
         if !self.keys.press(key, at) {
             return;
         }
-        let Some(kind) = kind_of(key, &self.settings) else {
-            self.paste_last();
-            return;
-        };
-        match self.recording() {
-            None => self.start(kind, at, false),
+        let first_new = self.next_id;
+        let kind = kind_of(key, &self.settings);
+        let recording = self.jobs.iter_mut().find(|job| job.is_recording());
+        match (kind, recording) {
+            (None, _) => self.paste_last(),
+            (Some(kind), None) => self.start(kind, at, false),
             // Pressing the key of a recording that is still "held" means its release got lost.
-            Some(job) if job.locked || job.is_edit() == (kind == JobKind::EditSelection) => {
-                let id = job.id;
-                self.stop(id, at);
+            (Some(kind), Some(job)) if job.locked || job.is_edit() == (kind == JobKind::EditSelection) => {
+                job.stop_asked.get_or_insert((key, at));
             }
-            Some(_) => {}
+            _ => {}
         }
+        self.keys.began[key as usize] = (self.next_id > first_new).then_some(first_new);
+    }
+
+    /// The press was part of a shortcut: undo what it began. A recording it was about to end just goes on.
+    pub(super) fn on_key_taken_back(&mut self, key: HotkeyId) {
+        let index = key as usize;
+        let Some(pressed_at) = self.keys.last_down[index] else { return };
+        if let Some(job) = self.jobs.iter_mut().find(|job| job.stop_asked.is_some_and(|(by, _)| by == key)) {
+            job.stop_asked = None;
+            job.locked = true;
+        }
+        match self.keys.began[index].take() {
+            Some(id) => {
+                self.drop_errand(id);
+                self.drop_slip(id);
+            }
+            None => self.drop_notes_since(pressed_at),
+        }
+    }
+
+    fn drop_slip(&mut self, id: JobId) {
+        let Some(job) = self.jobs.iter().find(|job| job.id == id) else { return };
+        let is_early = match job.stage {
+            Stage::Reading | Stage::Arming | Stage::Listening | Stage::Stopping => true,
+            // Ended by the same shortcut (Ctrl+Esc), or there is no microphone.
+            Stage::Closed(End::Cancelled | End::Failed) => true,
+            _ => false,
+        };
+        let has_speech = job.voiced_secs >= REAL_SPEECH_SECS || job.has_text();
+        if !is_early || has_speech {
+            return;
+        }
+        if job.is_open() && job.stage != Stage::Reading {
+            self.out.extend([Effect::AbortCapture { id }, Effect::EngineCancel { id }]);
+        }
+        if job.stage != Stage::Reading {
+            self.out.push(Effect::Discard { id });
+        }
+        self.forget(id);
+        self.drop_cards_of(id);
     }
 
     /// Tap or hold is decided by the times of the key events alone, so a slow microphone cannot turn one into the other.
     pub(super) fn on_key_up(&mut self, key: HotkeyId, at: Now) {
         self.keys.release(key);
+        let asked = self.recording().and_then(|job| Some((job.id, job.stop_asked?)));
+        if let Some((id, (_, asked_at))) = asked.filter(|(_, (by, _))| *by == key) {
+            self.stop(id, asked_at);
+            return;
+        }
         let Some(kind) = kind_of(key, &self.settings) else { return };
         let Some(job) = self.jobs.iter_mut().find(|job| job.is_recording() && !job.locked) else { return };
         if job.is_edit() != (kind == JobKind::EditSelection) {
@@ -220,7 +273,8 @@ impl Orchestrator {
         let now = self.now;
         let Some(job) = self.jobs.iter().find(|job| job.id == id) else { return };
         let quiet = job.last_voice_at.is_some_and(|voice| now.saturating_sub(voice) >= ALREADY_QUIET);
-        let tail = if quiet { SHORT_TAIL } else { TAIL };
+        // The tail is counted from the moment the user was done, not from when we were sure of it.
+        let tail = if quiet { SHORT_TAIL } else { TAIL }.saturating_sub(now.saturating_sub(at));
         self.stop_with_tail(id, at, tail);
         if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
             job.looked_at = now;
@@ -240,6 +294,7 @@ impl Orchestrator {
         // A microphone that has not opened yet still gets its time: the stop is queued behind the start.
         let patience = if job.stage == Stage::Arming { ARMING } else { HAND_OVER };
         job.stage = Stage::Stopping;
+        job.stop_asked = None;
         job.until = now + tail + patience;
         job.released_at = Some(at);
         job.busy_since = now;
@@ -319,6 +374,10 @@ impl Orchestrator {
     pub(super) fn on_recording_deadline(&mut self, id: JobId) {
         let now = self.now;
         let Some(job) = self.jobs.iter().find(|job| job.id == id) else { return };
+        if let Some((_, at)) = job.stop_asked.filter(|(_, at)| *at + STOP_SURE <= now) {
+            self.stop(id, at);
+            return;
+        }
         match job.stage {
             Stage::Reading => self.edit_or_explain(id),
             Stage::Listening if job.until <= now => self.stop(id, now),

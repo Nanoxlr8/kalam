@@ -297,6 +297,7 @@ fn name(effect: &Effect) -> &'static str {
         Effect::StartCapture { .. } => "StartCapture",
         Effect::StopCapture { .. } => "StopCapture",
         Effect::AbortCapture { .. } => "AbortCapture",
+        Effect::Discard { .. } => "Discard",
         Effect::ReadContext { .. } => "ReadContext",
         Effect::PrepareInsert { .. } => "PrepareInsert",
         Effect::EngineBegin { .. } => "EngineBegin",
@@ -352,10 +353,182 @@ fn a_tap_locks_and_the_next_press_stops() {
     rig.up();
     assert!(rig.pill.locked, "80 ms is a tap");
     assert!(!rig.did(wants_stop(id)));
-    rig.talk(id, 3000).down();
-    assert!(rig.did(wants_stop(id)), "stops on the press, not on the release");
-    rig.wait(400).up();
+    rig.talk(id, 3000).down().wait(80).up();
+    let tail = Duration::from_millis(250 - 80);
+    let stop = |e: &Effect| matches!(e, Effect::StopCapture { id: i, tail: t } if (*i, *t) == (id, tail));
+    assert!(rig.did(stop), "the tail counts from the press, so waiting for the release costs nothing");
     assert_eq!(rig.count(|e| matches!(e, Effect::StartCapture { .. })), 1, "the release starts nothing");
+}
+
+#[test]
+fn a_press_that_stops_does_not_need_its_release() {
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.up().talk(id, 3000).down().wait(400);
+    assert_eq!(rig.count(wants_stop(id)), 1);
+    rig.up();
+    assert_eq!(rig.count(wants_stop(id)), 1);
+    rig.end_capture(id).answer(id, SENTENCE);
+    assert_eq!(rig.typed_texts().len(), 1);
+}
+
+/// The window in front runs as administrator: Windows hides the release, so it is reported together with the press.
+#[test]
+fn presses_without_length_start_and_end_a_hands_free_recording() {
+    for key in [HotkeyId::Dictate, HotkeyId::EditSelection] {
+        let mut rig = Rig::new();
+        rig.input(Input::HotkeyDown(key)).input(Input::HotkeyUp(key));
+        let id = rig.newest();
+        let field = Field { selection: Some("الاجتماع اتأجل".into()), ..text_box() };
+        rig.wait(30).input(Input::ContextReady { id, target: chat(), field });
+        rig.wait(50).input(Input::CaptureStarted { id, mic: "m".into() }).talk(id, 5000);
+        assert!(rig.pill.locked && rig.pill.phase == PillPhase::Listening, "{key:?} {:?}", rig.pill);
+        rig.input(Input::HotkeyDown(key)).input(Input::HotkeyUp(key));
+        assert!(rig.did(wants_stop(id)), "{key:?}");
+        rig.end_capture(id).answer(id, SENTENCE);
+        assert_eq!(rig.typed_texts().len(), 1, "{key:?}");
+    }
+}
+
+// --- the press was a shortcut
+
+fn taken_back(key: HotkeyId) -> Input {
+    Input::HotkeyTakenBack(key)
+}
+
+/// No sound, no message, no row, and nothing left running.
+fn assert_no_trace(rig: &mut Rig, id: JobId) {
+    let quiet = !rig.all.iter().any(|e| matches!(e, Effect::Sound(_)));
+    assert!(quiet && rig.pill.message == PillMessage::None, "{:?}", rig.pill);
+    rig.up();
+    rig.assert_at_rest();
+    let before = rig.all.len();
+    // What the workers still had to say.
+    rig.input(Input::ContextReady { id, target: chat(), field: text_box() });
+    rig.input(Input::CaptureStarted { id, mic: "m".into() });
+    rig.input(Input::Level { id, level: 0.4, voiced: true });
+    rig.input(Input::CaptureEnded { id, voiced_secs: 0.0, total_secs: 0.1, peak: 0.1 });
+    rig.input(Input::TranscribeFailed { id, reason: FailReason::NoSpeech });
+    assert_eq!(rig.all.len(), before, "{:?}", &rig.all[before..]);
+}
+
+#[test]
+fn a_shortcut_leaves_no_dictation_behind() {
+    let mut rig = Rig::new();
+    let id = rig.down().newest();
+    rig.wait(120).input(taken_back(HotkeyId::Dictate));
+    let order: Vec<&str> = rig.last.iter().map(name).filter(|n| *n != "Pill").collect();
+    assert_eq!(order, ["AbortCapture", "EngineCancel", "Discard", "GrabEsc", "Ticking"]);
+    assert_no_trace(&mut rig, id);
+    // The key works as before.
+    let id = rig.speak();
+    rig.answer(id, SENTENCE);
+    assert_eq!(rig.typed_texts().len(), 1);
+}
+
+#[test]
+fn a_shortcut_after_the_microphone_opened_leaves_nothing_either() {
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.talk(id, 150).input(taken_back(HotkeyId::Dictate));
+    assert!(rig.did(|e| matches!(e, Effect::Discard { id: gone } if *gone == id)));
+    assert_eq!((rig.pill.phase, rig.pill.message.clone()), (PillPhase::Idle, PillMessage::None));
+    rig.up();
+    rig.assert_at_rest();
+}
+
+#[test]
+fn a_shortcut_takes_back_whatever_the_press_showed() {
+    // Ctrl+Esc: our Esc came first.
+    let mut esc = Rig::new();
+    let id = esc.down().newest();
+    esc.wait(60).input(Input::Esc).input(taken_back(HotkeyId::Dictate));
+    assert!(esc.did(|e| matches!(e, Effect::Discard { .. })));
+    assert_no_trace(&mut esc, id);
+
+    let mut no_microphone = Rig::new();
+    let id = no_microphone.down().newest();
+    no_microphone.wait(60).input(Input::CaptureFailed { id, reason: FailReason::MicUnavailable("busy".into()) });
+    no_microphone.input(taken_back(HotkeyId::Dictate));
+    assert!(no_microphone.did(|e| matches!(e, Effect::Discard { .. })));
+    no_microphone.up().assert_at_rest();
+
+    let mut no_key = Rig::new();
+    no_key.input(Input::KeyMissing(true)).down();
+    assert_eq!(no_key.pill.phase, PillPhase::Error);
+    no_key.wait(100).input(taken_back(HotkeyId::Dictate)).up();
+    no_key.assert_at_rest();
+
+    let mut edit = Rig::new();
+    let id = edit.input(Input::HotkeyDown(HotkeyId::EditSelection)).newest();
+    edit.wait(100).input(taken_back(HotkeyId::EditSelection)).input(Input::HotkeyUp(HotkeyId::EditSelection));
+    assert!(!edit.all.iter().any(|e| matches!(e, Effect::Discard { .. })), "there was no row yet");
+    assert_no_trace(&mut edit, id);
+}
+
+#[test]
+fn a_shortcut_during_a_hands_free_recording_does_not_end_it() {
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.up().talk(id, 3000);
+    for _ in 0..3 {
+        rig.down().talk(id, 200).input(taken_back(HotkeyId::Dictate)).up().talk(id, 1000);
+        assert_eq!((rig.pill.phase, rig.pill.locked), (PillPhase::Listening, true));
+    }
+    assert_eq!(rig.count(wants_stop(id)), 0);
+    assert!(!rig.all.iter().any(|e| matches!(e, Effect::Discard { .. } | Effect::AbortCapture { .. })));
+    rig.down().up().end_capture(id).answer(id, SENTENCE);
+    assert_eq!(rig.typed_texts().len(), 1);
+}
+
+#[test]
+fn a_shortcut_does_not_end_a_recording_whose_release_got_lost() {
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.talk(id, 4000).down().talk(id, 100).input(taken_back(HotkeyId::Dictate)).up();
+    assert_eq!(rig.count(wants_stop(id)), 0);
+    assert!(rig.pill.locked, "no key is down, so from now on it is hands-free");
+    rig.talk(id, 1000).down().up();
+    assert!(rig.did(wants_stop(id)));
+}
+
+#[test]
+fn a_shortcut_does_not_touch_older_dictations() {
+    let mut rig = Rig::new();
+    let (a, b) = (rig.speak(), rig.begin());
+    rig.talk(b, 1500).up().wait(40).down();
+    let slip = rig.newest();
+    rig.wait(100).input(taken_back(HotkeyId::Dictate)).up();
+    rig.input(Input::CaptureEnded { id: b, voiced_secs: 1.3, total_secs: 1.6, peak: 0.3 });
+    rig.answer(a, SENTENCE).typed(a).answer(b, SECOND).typed(b);
+    assert_eq!(rig.typed_texts().iter().map(|(id, _)| *id).collect::<Vec<_>>(), [a, b]);
+    assert_eq!(rig.count(|e| matches!(e, Effect::Discard { id } if *id == slip)), 1);
+    assert_eq!(rig.count(|e| matches!(e, Effect::Discard { .. })), 1);
+}
+
+#[test]
+fn a_shortcut_takes_back_paste_last_until_it_is_on_its_way() {
+    let mut rig = Rig::new();
+    let id = rig.speak();
+    rig.answer(id, SENTENCE).typed(id).wait(2000);
+    rig.input(Input::HotkeyDown(HotkeyId::PasteLast)).wait(20).input(taken_back(HotkeyId::PasteLast));
+    rig.input(Input::HotkeyUp(HotkeyId::PasteLast)).wait(1000);
+    assert_eq!(rig.typed_texts().len(), 1);
+    rig.assert_at_rest();
+}
+
+#[test]
+fn speech_is_never_taken_back() {
+    // Far too late to be a shortcut, as if messages got stuck on the way.
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.talk(id, 2000).input(taken_back(HotkeyId::Dictate));
+    assert_eq!(rig.pill.phase, PillPhase::Listening);
+    rig.up().end_capture(id).answer(id, SENTENCE);
+    assert_eq!(rig.typed_texts().len(), 1);
+    // The key is not down, so there is nothing to take back.
+    rig.typed(id).input(taken_back(HotkeyId::Dictate));
+    assert_eq!(rig.count(|e| matches!(e, Effect::Discard { .. })), 0);
 }
 
 #[test]
@@ -431,7 +604,7 @@ fn p1_6_a_lost_release_does_not_kill_the_key() {
     let mut rig = Rig::new();
     let id = rig.begin();
     rig.talk(id, 4000);
-    rig.down();
+    rig.down().up();
     assert!(rig.did(wants_stop(id)), "pressing again ends the recording whose release never came");
 }
 
@@ -940,7 +1113,7 @@ fn the_look_at_key_up_decides_where_the_text_goes() {
     assert_eq!(rig.pill.message, PillMessage::Hold(HoldReason::NoTextField));
     // Hands-free: the user clicks into the mail they wanted while still talking.
     let mail = Target { hwnd: 31, exe: "olk.exe".into(), label: "Outlook".into(), kind: AppKind::Email, ..chat() };
-    rig.up().talk(id, 1500).down().see(mail, text_box());
+    rig.up().talk(id, 1500).down().up().see(mail, text_box());
     assert_eq!(rig.pill.target, "Outlook");
     assert!(rig.did(|e| matches!(e, Effect::EngineContext { target: Some(t), .. } if t.exe == "olk.exe")));
     rig.end_capture(id).answer(id, SENTENCE);

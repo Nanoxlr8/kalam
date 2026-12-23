@@ -42,6 +42,9 @@ pub enum Input {
     HotkeyDown(HotkeyId),
     /// Always sent, even when Windows loses the release (the input thread checks the real key state).
     HotkeyUp(HotkeyId),
+    /// Between down and up, soon after the press: it was a shortcut such as Ctrl+C with the right Ctrl key. Nothing of
+    /// what the press did may remain.
+    HotkeyTakenBack(HotkeyId),
     /// Esc is only grabbed while we asked for it with `Effect::GrabEsc(true)`.
     Esc,
     PillClicked(PillButton),
@@ -83,6 +86,9 @@ pub enum Effect {
     StopCapture { id: JobId, tail: Duration },
     /// Stop at once. What was recorded stays on disk.
     AbortCapture { id: JobId },
+    /// This dictation never happened: delete its row and its recording. If one is running, `AbortCapture` and
+    /// `EngineCancel` came just before, so the file may still be open for a moment.
+    Discard { id: JobId },
     /// What is the user standing on? Asked at key-down and again at key-up (by then browsers have woken up, and the user
     /// may have clicked elsewhere), and before a text goes to "wherever the caret is now".
     /// `selection`: a voice edit starts, so copy the selection (Ctrl+C) if the app does not tell it. Never do that
@@ -296,6 +302,7 @@ impl Orchestrator {
         match input {
             Input::HotkeyDown(key) => self.on_key_down(key, at),
             Input::HotkeyUp(key) => self.on_key_up(key, at),
+            Input::HotkeyTakenBack(key) => self.on_key_taken_back(key),
             Input::Esc => self.on_esc(),
             Input::PillClicked(button) => self.on_click(button),
             Input::CaptureStarted { id, mic } => self.on_capture_started(id, mic),

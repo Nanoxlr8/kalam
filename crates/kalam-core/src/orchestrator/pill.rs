@@ -118,6 +118,11 @@ impl Orchestrator {
         self.cards.push(card);
     }
 
+    /// Messages about no dictation in particular, such as "there is no API key".
+    pub(super) fn drop_notes_since(&mut self, time: Now) {
+        self.cards.retain(|card| card.job.is_some() || card.at < time);
+    }
+
     pub(super) fn drop_cards_of(&mut self, job: JobId) {
         self.cards.retain(|card| card.job != Some(job));
     }
