@@ -423,7 +423,11 @@ pub fn landed(now: &str, earlier: Option<&str>, text: &str) -> bool {
     let end = tail(&added, ENOUGH);
     if !now.ends_with(end) {
         let end_of = |text: &str| is_reordered(tail(text, added.chars().count()), &added);
-        return end_of(&now) && !earlier.is_some_and(|earlier| end_of(&letters(earlier)));
+        // Within a line of both directions the new words can even stand between the old ones.
+        return match earlier.map(letters) {
+            Some(earlier) => (end_of(&now) && !end_of(&earlier)) || is_reordered(&now, &(earlier + &added)),
+            None => end_of(&now),
+        };
     }
     let Some(earlier) = earlier.map(letters) else { return true };
     // "no" after "no": only right if there are two of them now.
@@ -658,6 +662,9 @@ mod tests {
         assert!(landed("fresh text", Some("selected"), "fresh text"), "a selection was replaced");
         assert!(landed("نص [ كلمة2]", Some("نص"), " [2 كلمة]"), "painted order");
         assert!(!landed("نص [ كلمة2]", Some("نص [ كلمة2]"), " [2 كلمة]"));
+        let (line, longer) = ("الـ invoice  جاهزة1234رقم .\nSee you بكرة إن شاء الله.", "الـ invoice  جاهزة1234رقم .\nSee you  تمام2بكرة إن شاء الله. جملة رقم .");
+        assert!(landed(longer, Some(line), " جملة رقم 2 تمام."), "between the old words");
+        assert!(!landed(line, Some(line), " جملة رقم 2 تمام.") && !landed(longer, Some(longer), " جملة رقم 2 تمام."));
         assert!(!landed("نص [ كلمة3]", Some("نص"), " [2 كلمة]") && !landed("on", None, "no"));
         assert!(is_before_caret("نص [ كلمة2]", " [2 كلمة]"));
         assert!(is_before_caret("I said Hello, world. ", "Hello, world."));

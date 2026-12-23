@@ -31,7 +31,7 @@ fn a_dictation_goes_from_the_key_to_the_history() {
         target.clear();
         target.focus(which);
         app.mock.say(LETTER);
-        app.mock.next_live(LivePlan { final_ms: 1200, ..LivePlan::default() });
+        app.mock.next_live(LivePlan { final_ms: 400, ..LivePlan::default() });
         let down = press(VK_F8);
         app.says(down, LISTENING, ms(1000));
         std::thread::sleep(ms(3500));
