@@ -287,7 +287,9 @@ impl Orchestrator {
             job.stage = Stage::Closed(End::Done);
             job.released_at
         });
-        let total_ms = released_at.map(|at| self.now.saturating_sub(at).as_secs_f32() * 1000.0);
+        // Until the text arrived. The answer comes later, when it has also been looked at.
+        let sent_at = typing.until.saturating_sub(INSERTING);
+        let total_ms = released_at.map(|at| sent_at.saturating_sub(at).as_secs_f32() * 1000.0 + took_ms);
         let message = PillMessage::Inserted {
             words: count_words(&typing.words.text),
             ms: total_ms.unwrap_or(took_ms),

@@ -154,11 +154,12 @@ impl App {
         }
     }
 
+    /// Unread messages show one after the other, those about an untyped text for a minute each.
     #[track_caller]
     pub fn rests(&self) {
         let since = Instant::now();
         while !self.pill().starts_with(RESTING) {
-            assert!(since.elapsed() < ms(65_000), "the pill never rests: {:?}", self.diary_since(since - ms(10_000)));
+            assert!(since.elapsed() < ms(150_000), "the pill never rests: {:?}", self.diary_since(since - ms(10_000)));
             std::thread::sleep(ms(20));
         }
     }

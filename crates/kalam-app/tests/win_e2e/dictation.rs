@@ -34,7 +34,7 @@ fn a_dictation_goes_from_the_key_to_the_history() {
         app.mock.next_live(LivePlan { final_ms: 1200, ..LivePlan::default() });
         let down = press(VK_F8);
         app.says(down, LISTENING, ms(1000));
-        std::thread::sleep(ms(1500));
+        std::thread::sleep(ms(3500));
         if which == EDIT {
             app.shot("1-listening");
         }
@@ -86,7 +86,7 @@ fn notepad_and_edge_get_the_text() {
 
     let notepad = launch(&mut Command::new("notepad.exe"), w!("Notepad"));
     std::thread::sleep(ms(500));
-    let (_, up) = hold(ms(1500));
+    let (_, up) = hold(ms(3500));
     app.says(up, LETTER_IS_IN, ms(5000));
     let seen = Kalam::new().look(new_id());
     assert_eq!(seen.field.before.as_deref(), Some(LETTER), "{:?}", seen.target);
@@ -97,7 +97,7 @@ fn notepad_and_edge_get_the_text() {
     drop(notepad);
 
     let edge = Edge::start("textarea").expect("Edge is installed");
-    let (_, up) = hold(ms(1500));
+    let (_, up) = hold(ms(3500));
     app.says(up, LETTER_IS_IN, ms(6000));
     edge.wait_for("textarea", LETTER);
     app.mock.say("جملة رقم 2 تمام.");

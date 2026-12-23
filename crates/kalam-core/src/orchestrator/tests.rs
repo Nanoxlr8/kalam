@@ -282,9 +282,9 @@ fn a_dictation_from_key_press_to_text() {
     rig.typed(id);
     let PillMessage::Inserted { words, ms, verified } = rig.pill.message.clone() else { panic!("{:?}", rig.pill) };
     assert_eq!((words, verified, rig.pill.phase), (4, true, PillPhase::Done));
-    assert_eq!(ms, 650.0, "measured from the key release");
+    assert_eq!(ms, 648.0, "from the key release until the text arrived, not until it was checked");
     let row = rig.row(id);
-    assert_eq!((row.outcome, row.total_ms), (Some(InsertOutcome::Verified), Some(650.0)));
+    assert_eq!((row.outcome, row.total_ms), (Some(InsertOutcome::Verified), Some(648.0)));
     assert_eq!((row.audio_secs, row.target.map(|t| t.exe)), (Some(1.8), Some("whatsapp.exe".into())));
 
     rig.wait(1500);

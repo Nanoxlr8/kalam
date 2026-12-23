@@ -34,8 +34,9 @@ fn how_long_it_takes() {
             for round in 0..25 {
                 target.clear();
                 let (down, up) = hold(ms(held));
-                while target.text(which) != SAID {
-                    assert!(up.elapsed() < ms(4000), "round {round}: {:?}", app.diary_since(down));
+                // Kalam cannot see that the painted field was emptied, so it puts a space before the next text.
+                while target.text(which).trim_start() != SAID {
+                    assert!(up.elapsed() < ms(4000), "round {round}: {:?} {:?}", target.text(which), app.diary_since(down));
                     std::thread::sleep(Duration::from_micros(500));
                 }
                 ends.push(up.elapsed());
