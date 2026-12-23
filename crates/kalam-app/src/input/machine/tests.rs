@@ -508,6 +508,15 @@ fn r22_the_settings_page_gets_the_next_key() {
 }
 
 #[test]
+fn a_key_of_another_program_is_chosen_by_its_release_alone() {
+    let mut rig = rig();
+    rig.machine.start_capture(rig.now);
+    rig.raw(0x0D, true).expect(is![]); // The Enter that started it.
+    rig.down(LCTRL).raw(F9, true);
+    assert_eq!(rig.heard(), [Captured(Some("ctrl+f9".into()))]);
+}
+
+#[test]
 fn locking_or_new_settings_during_a_capture_leave_working_keys() {
     let mut rig = rig();
     rig.machine.start_capture(rig.now);
