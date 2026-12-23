@@ -645,11 +645,15 @@ version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
+ "http",
+ "hyper-util",
  "kalam-core",
+ "native-tls",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-native-tls",
  "tokio-tungstenite",
 ]
 
