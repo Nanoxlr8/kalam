@@ -2,7 +2,7 @@
 use super::{schema, search, Error, HistoryRow, Result, RowStatus};
 use crate::orchestrator::SaveRow;
 use crate::types::*;
-use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::Path;
 
@@ -93,34 +93,78 @@ impl History {
         Ok((!deleted).then_some(row))
     }
 
+    /// The user fixed the text by hand. The literal words stay as the engine heard them.
+    pub fn correct(&mut self, id: JobId, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            return Err(Error::Invalid("an empty text cannot be saved; delete the row instead".into()));
+        }
+        let mut row = self.get(id)?.ok_or(Error::NotFound)?;
+        set_text(&mut row, text);
+        let tx = self.db.transaction()?;
+        write(&tx, db_id(id)?, &row, false)?;
+        write_text(&tx, db_id(id)?, &row)?;
+        Ok(tx.commit()?)
+    }
+
     pub fn get(&self, id: JobId) -> Result<Option<HistoryRow>> {
         Ok(read(&self.db, db_id(id)?)?.filter(|stored| !stored.hidden).map(|stored| stored.row))
     }
 
     /// Newest first.
     pub fn list(&self, query: &ListQuery) -> Result<Page> {
-        let limit = if query.limit == 0 { PAGE } else { query.limit.min(MAX_PAGE) };
+        let limit = if query.limit == 0 { PAGE } else { query.limit.min(MAX_PAGE) } as usize;
         let before = query.before.and_then(|id| i64::try_from(id).ok()).unwrap_or(i64::MAX);
         let words = search::words(&query.search);
-        let mut sql = format!("SELECT {COLUMNS} FROM ");
-        // A search walks the small search table from the newest row back and stops when the page is full.
-        sql += if words.is_empty() { "history h" } else { "history_search s CROSS JOIN history h ON h.id = s.id" };
-        sql += " LEFT JOIN history_text t ON t.id = h.id WHERE h.hidden = 0";
-        if query.filter == Filter::Failed {
-            sql += " AND h.status IN ('failed', 'pending')";
+        // One more than fits, to know whether there is another page.
+        let mut ids = if words.is_empty() {
+            self.newest(before, query.filter, limit + 1)?
+        } else {
+            self.matching(&words, before, query.filter, limit + 1)?
+        };
+        let more = ids.len() > limit;
+        ids.truncate(limit);
+        let mut rows = Vec::with_capacity(ids.len());
+        for id in ids {
+            rows.extend(read(&self.db, id)?.map(|stored| stored.row));
         }
-        let key = if words.is_empty() { "h.id" } else { "s.id" };
-        let conditions: String = (0..words.len()).map(|i| format!(" AND instr(s.body, ?{}) > 0", i + 3)).collect();
-        sql += &format!(" AND {key} < ?1{conditions} ORDER BY {key} DESC LIMIT ?2");
-
-        let values = [Value::from(before), Value::from(i64::from(limit) + 1)].into_iter();
-        let values = values.chain(words.into_iter().map(Value::from));
-        let mut statement = self.db.prepare_cached(&sql)?;
-        let found = statement.query_map(params_from_iter(values), |row| Ok(from_db(row)?.row))?;
-        let mut rows = found.collect::<rusqlite::Result<Vec<_>>>()?;
-        let more = rows.len() > limit as usize;
-        rows.truncate(limit as usize);
         Ok(Page { rows, more })
+    }
+
+    fn newest(&self, before: i64, filter: Filter, count: usize) -> Result<Vec<i64>> {
+        let mut query = self.db.prepare_cached(match filter {
+            Filter::All => "SELECT id FROM history WHERE hidden = 0 AND id < ?1 ORDER BY id DESC LIMIT ?2",
+            // Left alone, SQLite collects and sorts every failed row for each page.
+            Filter::Failed => {
+                "SELECT id FROM history INDEXED BY history_open
+                 WHERE hidden = 0 AND status IN ('failed', 'pending') AND id < ?1 ORDER BY id DESC LIMIT ?2"
+            }
+        })?;
+        let ids = query.query_map(params![before, count as i64], |row| row.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Reads the search texts from the newest back and stops when the page is full. No word index: those need
+    /// three letters or more, and here one letter has to be enough.
+    fn matching(&self, words: &[String], before: i64, filter: Filter, count: usize) -> Result<Vec<i64>> {
+        let mut query = self.db.prepare_cached(match filter {
+            Filter::All => "SELECT id, body FROM history_search WHERE id < ?1 ORDER BY id DESC",
+            Filter::Failed => {
+                "SELECT s.id, s.body FROM history h INDEXED BY history_open CROSS JOIN history_search s ON s.id = h.id
+                 WHERE h.hidden = 0 AND h.status IN ('failed', 'pending') AND h.id < ?1 ORDER BY h.id DESC"
+            }
+        })?;
+        let mut rows = query.query([before])?;
+        let mut ids = Vec::new();
+        while let Some(row) = rows.next()? {
+            let body = row.get_ref(1)?.as_str().unwrap_or_default();
+            if words.iter().all(|word| body.contains(word.as_str())) {
+                ids.push(row.get(0)?);
+                if ids.len() == count {
+                    break;
+                }
+            }
+        }
+        Ok(ids)
     }
 
     /// Rows whose speech is not text yet, oldest first.
@@ -450,6 +494,28 @@ mod tests {
     }
 
     #[test]
+    fn a_correction_changes_the_text_and_the_search_but_not_the_literal_words() {
+        let mut history = filled();
+        let transcript = Transcript { literal: Some("امم ابعت الريبورت".into()), ..Transcript::default() };
+        history.merge(&SaveRow { transcript: Some(transcript), ..save_ok(7, "ابعت الريبورت") }, 9.0, true).unwrap();
+        let before = history.get(7).unwrap().unwrap();
+        history.correct(7, "ابعت الـ report دلوقتي").unwrap();
+        let row = history.get(7).unwrap().unwrap();
+        assert_eq!((row.text.as_deref(), row.words), (Some("ابعت الـ report دلوقتي"), 4));
+        assert_eq!(row.literal.as_deref(), Some("امم ابعت الريبورت"));
+        assert_eq!((row.ts, row.status, row.route), (before.ts, before.status, before.route));
+        assert_eq!((ids(&history, "الريبورت"), ids(&history, "report")), (vec![], vec![7]));
+        for blank in ["", " \n"] {
+            assert!(matches!(history.correct(7, blank), Err(Error::Invalid(_))));
+        }
+        history.delete(7).unwrap();
+        for gone in [7, 99] {
+            assert!(matches!(history.correct(gone, "x"), Err(Error::NotFound)));
+        }
+        assert!(ids(&history, "x").is_empty());
+    }
+
+    #[test]
     fn failures_keep_their_reason_until_a_retry_works_r16() {
         let mut history = History::open_in_memory().unwrap();
         for reason in [
@@ -607,9 +673,18 @@ mod tests {
         ] {
             history.merge(&SaveRow { id, status: Some(status), ..SaveRow::default() }, 1.0, true).unwrap();
         }
-        let failed = ListQuery { filter: Filter::Failed, ..ListQuery::default() };
-        let rows = history.list(&failed).unwrap().rows;
-        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [11, 10]);
+        history.merge(&SaveRow { text: Some("half a report".into()), id: 10, ..SaveRow::default() }, 1.0, true).unwrap();
+        for (search, before, expected) in [
+            ("", None, vec![11, 10]),
+            ("", Some(11), vec![10]),
+            ("REPORT", None, vec![10]),
+            ("report", Some(10), vec![]),
+            ("meeting", None, vec![]),
+        ] {
+            let query = ListQuery { search: search.into(), before, filter: Filter::Failed, ..ListQuery::default() };
+            let rows = history.list(&query).unwrap().rows;
+            assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), expected, "{search} {before:?}");
+        }
         assert_eq!(history.pending().unwrap(), [11]);
         assert_eq!(ids(&history, "").len(), 10, "nothing is hidden from the full list (R16, R17)");
     }
@@ -713,19 +788,14 @@ mod tests {
             steps.map(|step| step.unwrap()).collect::<Vec<_>>().join("; ")
         };
         for (sql, index) in [
-            ("SELECT id FROM history h WHERE h.hidden = 0 AND h.id < 9 ORDER BY h.id DESC LIMIT 5", "history_visible"),
-            (
-                "SELECT id, ts FROM history h WHERE h.hidden = 0 AND h.status IN ('failed', 'pending') AND h.id < 9
-                 ORDER BY h.id DESC LIMIT 5",
-                "history_stats",
-            ),
+            ("SELECT id FROM history WHERE hidden = 0 AND id < 9 ORDER BY id DESC LIMIT 5", "history_visible"),
+            ("SELECT id, body FROM history_search WHERE id < 9 ORDER BY id DESC", "SEARCH history_search USING INTEGER"),
             ("SELECT sum(words), sum(audio_secs) FROM history WHERE status = 'ok' AND ts >= 1 AND ts < 2", "COVERING INDEX history_stats"),
-            ("SELECT id FROM history WHERE status = 'pending' AND hidden = 0 ORDER BY id", "history_stats"),
             ("SELECT id FROM attempts WHERE job = 1 AND status = 'sent' ORDER BY id DESC", "attempts_job"),
             ("SELECT model FROM attempts WHERE ts >= 1 GROUP BY model", "attempts_time"),
         ] {
             let steps = plan(sql);
-            assert!(steps.contains(index), "{sql}\n -> {steps}");
+            assert!(steps.contains(index) && !steps.contains("FOR ORDER BY"), "{sql}\n -> {steps}");
         }
     }
 }

@@ -15,6 +15,8 @@ pub mod opus;
 mod schema;
 mod search;
 pub mod secrets;
+#[cfg(test)]
+mod speed;
 pub mod stats;
 mod store;
 #[cfg(test)]

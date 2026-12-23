@@ -190,7 +190,8 @@ impl History {
 
     fn latency(&self) -> Result<Latency> {
         let mut query = self.db.prepare_cached(
-            "SELECT coalesce(total_ms, final_ms) AS ms FROM history
+            // Without the hint SQLite sorts all dictations to find the last few.
+            "SELECT coalesce(total_ms, final_ms) AS ms FROM history NOT INDEXED
              WHERE status = 'ok' AND coalesce(total_ms, final_ms) IS NOT NULL ORDER BY id DESC LIMIT ?1",
         )?;
         let mut recent: Vec<f32> = query.query_map([RECENT], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
