@@ -9,7 +9,7 @@ mod resample;
 mod voice;
 
 #[cfg(test)]
-mod signals;
+pub(crate) mod signals;
 
 pub use frames::{FrameSlicer, PreRoll};
 pub use level::LevelMeter;
