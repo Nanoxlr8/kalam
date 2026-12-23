@@ -115,6 +115,8 @@ pub struct Settings {
     /// Where the pill was dragged to, per monitor (stable device id): its place inside the work area, 0.0 ..= 1.0 each way.
     pub pill_places: BTreeMap<String, [f32; 2]>,
     pub sounds: bool,
+    /// Loudness of those sounds, 0 to 100.
+    pub sound_volume: u32,
     pub autostart: bool,
     pub onboarded: bool,
     /// Anything we do not know, kept as it was: v1 keys (limits, prices, learned, model, ...) and future ones.
@@ -154,6 +156,7 @@ impl Default for Settings {
             pill_pos: None,
             pill_places: BTreeMap::new(),
             sounds: true,
+            sound_volume: 50,
             autostart: true,
             onboarded: false,
             extra: Map::new(),
@@ -267,6 +270,7 @@ impl Settings {
         self.version = self.version.max(2);
         self.max_minutes = self.max_minutes.clamp(1, 60);
         self.keep_audio_days = self.keep_audio_days.min(365);
+        self.sound_volume = self.sound_volume.min(100);
         self.sanitize_hotkeys();
         self.mic_id = self.mic_id.take().filter(|id| !id.trim().is_empty());
         self.mic_name = self.mic_name.take().filter(|name| !name.trim().is_empty());
@@ -316,9 +320,9 @@ fn clean_hotkey(raw: &str) -> String {
     parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join("+")
 }
 
-/// Right Alt is AltGr on many layouts and makes text boxes lose focus (R22).
+/// Right Alt is AltGr on many layouts and makes text boxes lose focus (R22). Windows keeps F12 for debuggers.
 fn usable_hotkey(key: &str) -> bool {
-    !key.is_empty() && !key.split('+').any(|part| matches!(part, "right alt" | "alt gr" | "altgr"))
+    !key.is_empty() && !key.split('+').any(|part| matches!(part, "right alt" | "alt gr" | "altgr" | "f12"))
 }
 
 /// "C:\Apps\WhatsApp" -> "whatsapp.exe", the form `Target::exe` has.
