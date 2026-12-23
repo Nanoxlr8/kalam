@@ -77,13 +77,15 @@ impl Orchestrator {
                 Verdict::Good => None,
                 Verdict::Suspicious(why) => Some(why),
             }
-        } else if job.interim.trim().is_empty() && job.voiced_secs == 0.0 {
+        } else if job.interim.trim().is_empty() && job.voiced_secs <= 0.0 {
             self.nothing_said(id, false);
             return;
         } else {
             Some("no words came back".to_string())
         };
-        let Some(why) = doubt else {
+        // Two answers with the same words: strange, but that is what was said.
+        let confirmed = job.doubt.is_some() && job.spare.as_ref().is_some_and(|first| same_words(first, &words.text));
+        let Some(why) = doubt.filter(|_| !confirmed) else {
             self.accept(id, words, result);
             return;
         };
@@ -166,7 +168,7 @@ impl Orchestrator {
             return;
         }
         match reason {
-            FailReason::NoSpeech if job.voiced_secs == 0.0 && job.interim.trim().is_empty() => {
+            FailReason::NoSpeech if job.voiced_secs <= 0.0 && job.interim.trim().is_empty() => {
                 self.nothing_said(id, false)
             }
             FailReason::NoSpeech => self.fail(id, FailReason::Rejected("no words came back".into())),
@@ -310,6 +312,7 @@ impl Orchestrator {
             let mut job = Job::new(id, kind, Arc::new(self.settings.clone()), self.now);
             job.stage = Stage::Closed(End::Parked);
             job.listening_since = Some(self.now);
+            job.voiced_secs = -1.0;
             self.next_id = self.next_id.max(id.saturating_add(1));
             self.jobs.push(job);
         }
@@ -377,6 +380,13 @@ fn words_of(job: &Job, result: &Transcript) -> Words {
     };
     let other = other.filter(|other| !is_blank(other) && *other != text);
     Words { text, other }
+}
+
+fn same_words(a: &str, b: &str) -> bool {
+    let letters =
+        |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let a = letters(a);
+    !a.is_empty() && a == letters(b)
 }
 
 /// A lone line break is not blank: that is what "سطر جديد" becomes.

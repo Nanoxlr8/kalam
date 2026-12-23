@@ -96,7 +96,10 @@ impl Orchestrator {
         let mut job = Job::new(id, kind, Arc::new(self.settings.clone()), self.now);
         job.pressed_at = at;
         job.locked = locked;
-        self.out.extend([Effect::ReadContext { id }, Effect::PrepareInsert { id }]);
+        self.out.extend([
+            Effect::ReadContext { id, selection: kind == JobKind::EditSelection },
+            Effect::PrepareInsert { id },
+        ]);
         if kind == JobKind::EditSelection {
             job.stage = Stage::Reading;
             job.until = self.now + READING;
@@ -221,7 +224,7 @@ impl Orchestrator {
         self.stop_with_tail(id, at, tail);
         if let Some(job) = self.jobs.iter_mut().find(|job| job.id == id) {
             job.looked_at = now;
-            self.out.push(Effect::ReadContext { id });
+            self.out.push(Effect::ReadContext { id, selection: false });
         }
     }
 
