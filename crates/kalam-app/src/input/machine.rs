@@ -499,6 +499,14 @@ impl<O: Os, E: FnMut(InputEvent)> Machine<O, E> {
             } else if let Some(chosen) = capture.chosen.filter(|chosen| chosen.key == Key::Vk(vk)) {
                 // Only now, so that the key still being down cannot start a dictation.
                 self.finish_capture(Some(chosen));
+            } else if capture.chosen.is_none() && mod_of(vk).is_none() {
+                // Windows hides the press of a key that another program registered, but not its release. The release of
+                // the Enter or Space that clicked "change" on the settings page is not meant.
+                let mods = capture.mods.iter().filter_map(|vk| mod_of(*vk)).fold(Mods::NONE, Mods::with);
+                let hotkey = Hotkey { mods, key: Key::Vk(vk) };
+                if hotkey.problem() != Some(KeyProblem::TypesText) {
+                    self.finish_capture(Some(hotkey));
+                }
             }
             return;
         }

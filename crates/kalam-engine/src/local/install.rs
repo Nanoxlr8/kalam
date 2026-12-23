@@ -299,6 +299,8 @@ impl Job<'_> {
                 }
                 result
             });
+            // Whatever happens in `fetch`, the other thread must not wait for ever.
+            let _end = EndFeed(&feed);
             let fetched = self.fetch(source, file, have, &feed, share);
             feed.end(fetched.is_ok() && !self.cancel.is_set());
             let unpacked = unpacker.join().unwrap_or(Err(Unpack::Damaged));
@@ -315,7 +317,7 @@ impl Job<'_> {
     /// Appends the missing bytes to the part file, over as many connections as it takes.
     fn fetch(&self, source: &Source, mut file: File, mut have: u64, feed: &Feed<'_>, share: &dyn Fn(u64) -> f32) -> Result<(), String> {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-        runtime.block_on(async {
+        let result = runtime.block_on(async {
             let client = reqwest::Client::builder()
                 .user_agent("Kalam")
                 .https_only(self.base.starts_with("https://"))
@@ -360,7 +362,10 @@ impl Job<'_> {
             }
             (self.tell)(Event::Progress(share(have) * 100.0));
             Ok(())
-        })
+        });
+        // Dropping it would wait for a name lookup that is under way, which can take long without a network.
+        runtime.shutdown_background();
+        result
     }
 
     /// One request. Everything it brought counts, however it ends.
@@ -412,7 +417,8 @@ impl Job<'_> {
         let mut files = BTreeMap::new();
         for entry in fs::read_dir(staging)? {
             let entry = entry?;
-            files.insert(entry.file_name().to_string_lossy().into_owned(), entry.metadata()?.len());
+            // Not `entry.metadata()`: Windows may list an old size for a file written a moment ago.
+            files.insert(entry.file_name().to_string_lossy().into_owned(), fs::metadata(entry.path())?.len());
         }
         let mut marker = File::create(staging.join(MARKER))?;
         marker.write_all(&serde_json::to_vec(&files)?)?;
@@ -487,6 +493,14 @@ impl Feed<'_> {
                 None => state = self.news.wait(state).unwrap_or_else(PoisonError::into_inner),
             }
         }
+    }
+}
+
+struct EndFeed<'a>(&'a Feed<'a>);
+
+impl Drop for EndFeed<'_> {
+    fn drop(&mut self) {
+        self.0.change(|s| s.ended = s.ended.or(Some(false)));
     }
 }
 
@@ -778,7 +792,7 @@ mod tests {
         }
         fn parts(&self) -> Vec<u64> {
             let Ok(entries) = fs::read_dir(self.0.join(DOWNLOADS)) else { return vec![] };
-            entries.map(|e| e.unwrap().metadata().unwrap().len()).collect()
+            entries.map(|e| fs::metadata(e.unwrap().path()).unwrap().len()).collect()
         }
     }
 
@@ -914,7 +928,8 @@ mod tests {
         let started = Mutex::new(Instant::now());
         thread::scope(|scope| {
             scope.spawn(|| {
-                while folder.parts() != [1000] {
+                let deadline = Instant::now() + Duration::from_secs(15);
+                while folder.parts() != [1000] && Instant::now() < deadline {
                     thread::sleep(Duration::from_millis(10));
                 }
                 *started.lock().unwrap() = Instant::now();
