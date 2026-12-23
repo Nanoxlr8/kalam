@@ -82,7 +82,7 @@ impl Style {
         size + if rtl { 0.75 } else { 0.0 }
     }
 
-    pub fn line_height(self) -> f32 {
+    pub const fn line_height(self) -> f32 {
         match self {
             Style::Label | Style::Body => 19.0,
             Style::Words => 23.0,

@@ -51,14 +51,6 @@ pub struct Scene {
     pub still: bool,
 }
 
-/// A finished picture and where it belongs on the screen.
-#[derive(Clone, Copy, Debug)]
-pub struct Frame {
-    pub window: Rect,
-    /// The pill itself, without its shadow and tooltip.
-    pub pill: Rect,
-}
-
 impl Scene {
     pub fn new(view: View, screen: Screen, spot: Spot) -> Scene {
         let slide = Spring::new(0.0, 0.38, 1.0);
@@ -89,10 +81,6 @@ impl Scene {
         };
         scene.aim_wave(true);
         scene
-    }
-
-    pub fn view(&self) -> &View {
-        &self.view
     }
 
     pub fn set_view(&mut self, view: View) {
@@ -294,7 +282,8 @@ impl Scene {
 
     // --- drawing
 
-    pub fn draw(&self, canvas: &mut Canvas, look: &Look) -> Result<Frame> {
+    /// Returns where the picture belongs on the screen. It is larger than the pill: shadow and tooltip are in it.
+    pub fn draw(&self, canvas: &mut Canvas, look: &Look) -> Result<Rect> {
         let (scale, palette) = (self.screen.scale, look.palette);
         let slide = [self.slide[0].value.round() as i32, self.slide[1].value.round() as i32];
         let moved = |r: Rect| Rect {
@@ -341,7 +330,7 @@ impl Scene {
             let strength = palette.shadow * self.tip_alpha.value();
             cast(&mut pixels, shape(tip, 6.0), Shadow { reach: 6.0 * scale, drop: scale, strength });
         }
-        Ok(Frame { window, pill })
+        Ok(window)
     }
 
     fn draw_pill(
