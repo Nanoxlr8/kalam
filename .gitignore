@@ -9,3 +9,6 @@ venv/
 data/
 recordings/
 transcripts/
+
+# Rust
+target/
