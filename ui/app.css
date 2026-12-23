@@ -182,9 +182,9 @@ kbd { display: inline-block; min-width: 1.9em; padding: .12em .5em .16em; border
 .dot { display: inline-block; flex: none; width: .57rem; height: .57rem; border-radius: 50%; background: currentColor; }
 .dot.live { color: var(--red); }
 .badge { display: inline-flex; align-items: center; gap: .45rem; color: var(--ink-2); font-size: .9rem; white-space: nowrap; }
-.badge .dot { color: var(--accent); }
-.badge.rest .dot { color: var(--amber); }
-.badge.off .dot { color: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+:is(.badge, .engine-strip li) .dot { color: var(--accent); }
+:is(.badge, .engine-strip li).rest .dot { color: var(--amber); }
+:is(.badge, .engine-strip li).off .dot { color: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
 .tag { padding: 0 .5rem; border-radius: 4px; background: var(--hover); }
 .spinner { display: inline-block; flex: none; width: 1.05rem; height: 1.05rem; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: turn .8s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
@@ -289,10 +289,7 @@ kbd { display: inline-block; min-width: 1.9em; padding: .12em .5em .16em; border
 .engine-strip li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr); align-items: center; line-height: 1.45; }
 .engine-strip li b { font-weight: 500; font-size: .96rem; white-space: nowrap; }
 .engine-strip li small { grid-column: 2; color: var(--ink-3); }
-.engine-strip li .dot { color: var(--accent); }
-.engine-strip li.rest .dot { color: var(--amber); }
 .engine-strip li.off b { color: var(--ink-3); }
-.engine-strip li.off .dot { color: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
 
 /* ---- history */
 
@@ -464,7 +461,7 @@ tbody th small:dir(ltr):lang(ar) { text-align: right; }
 .w-status { display: flex; align-items: center; gap: .55rem; min-height: 2.4rem; color: var(--ink-2); }
 .w-status .icon { color: var(--accent); }
 .w-progress { display: flex; gap: .5rem; }
-.w-progress li { width: 1.9rem; height: 4px; border-radius: 2px; background: var(--line-strong); color: transparent; font-size: 0; transition: background-color .18s; }
+.w-progress li { width: 1.9rem; height: 4px; border-radius: 2px; background: var(--line-strong); color: transparent; font-size: 0; }
 .w-progress .past, .w-progress .now { background: var(--accent); }
 .w-buttons { display: flex; gap: .5rem; }
 .w-buttons .primary { min-width: 8rem; }

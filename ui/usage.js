@@ -5,14 +5,13 @@
 
   function summary(usage) {
     const sum = (name) => usage.rows.reduce((total, row) => total + row[name], 0);
-    const figure = (value, label) => h('div', { class: 'small-figure' }, h('b', { class: 'num' }, value), h('span', null, label));
     const ok = sum('ok');
     const words = sum('words');
     return h('section', { class: 'panel summary' },
-      figure(K.num(ok), t('dictations', { n: ok })),
-      figure(K.num(words), t('words', { n: words })),
-      figure(K.span(sum('audio_secs')), t('of_speech')),
-      figure(K.money(usage.total_paid_cost_usd), t('if_paid')));
+      K.figure(K.num(ok), t('dictations', { n: ok })),
+      K.figure(K.num(words), t('words', { n: words })),
+      K.figure(K.span(sum('audio_secs')), t('of_speech')),
+      K.figure(K.money(usage.total_paid_cost_usd), t('if_paid')));
   }
 
   const dailyChart = (days) => h('section', { class: 'panel chart' }, h('h2', null, t('words_per_day')), K.dayBars(days));

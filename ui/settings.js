@@ -151,7 +151,7 @@
       if (!done) { testing = false; paint(); verdict.textContent = ''; return; }
       if (!testing) return;
       patience = ctx.later(() => {
-        if (testing && !heard) verdict.replaceChildren(t('mic_silent'), ' ', h('button', { type: 'button', class: 'link', onclick: () => K.ask('open', { what: 'mic_privacy' }) }, t('mic_privacy')));
+        if (testing && !heard) verdict.replaceChildren(t('mic_silent'), ' ', K.link(t('mic_privacy'), () => K.ask('open', { what: 'mic_privacy' })));
       }, 5000);
     }
 
@@ -245,7 +245,7 @@
         if (await save(key)) say('good', t('key_works', { time: K.ms(result.ms) }));
         return;
       }
-      say('bad', `${t('key_failed')} ${result.message}`, ' ', h('button', { type: 'button', class: 'link', onclick: async () => { if (await save(key)) say('', ''); } }, t('key_save_anyway')));
+      say('bad', `${t('key_failed')} ${result.message}`, ' ', K.link(t('key_save_anyway'), async () => { if (await save(key)) say('', ''); }));
     }
 
     async function test() {

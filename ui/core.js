@@ -377,7 +377,7 @@ window.K = (() => {
     return K.h('div', { class: `toast ${kind}` },
       K.icon({ good: 'check', bad: 'warn' }[kind]),
       K.h('div', { class: 'toast-text' }, K.h('b', null, text), detail && K.h('span', { dir: 'auto' }, detail)),
-      action && K.h('button', { class: 'link', onclick: act }, action),
+      action && K.link(action, act),
       stay && K.h('button', { class: 'ghost icon-only', 'aria-label': K.t('dismiss'), onclick: () => K.dropToast(key) }, K.icon('close')));
   }
 
