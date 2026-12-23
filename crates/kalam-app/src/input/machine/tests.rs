@@ -137,7 +137,7 @@ impl<E: FnMut(InputEvent)> Rig<E> {
         self.raw(vk, false);
         let mods = self.machine.os.mods_down();
         let hotkey = self.machine.os.ours.iter().find(|(_, key)| **key == (mods, vk)).map(|(id, _)| *id);
-        if let Some(id) = hotkey.filter(|_| !is_modifier(vk)) {
+        if let Some(id) = hotkey.filter(|_| mod_of(vk).is_none()) {
             self.machine.on_hotkey(self.now, id);
         }
         self
