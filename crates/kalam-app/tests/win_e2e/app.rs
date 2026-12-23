@@ -154,6 +154,11 @@ impl App {
         }
     }
 
+    #[track_caller]
+    pub fn rests(&self) {
+        wait_for("the resting pill", ms(65_000), || self.pill().starts_with(RESTING));
+    }
+
     pub fn said(&self, since: Instant, words: &str) -> Option<Instant> {
         let said = self.diary.said.lock().unwrap();
         said.iter().find(|(at, text)| *at >= since && text.contains(words)).map(|(at, _)| *at)

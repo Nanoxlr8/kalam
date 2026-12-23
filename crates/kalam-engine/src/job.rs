@@ -420,6 +420,9 @@ impl Recording {
             Some(LiveEvent::Failed(e)) => {
                 if had_started {
                     self.asked.push(live.who.model.clone());
+                } else if matches!(e, EngineError::ModelGone(_)) {
+                    // The next live model can take over from the first word.
+                    self.dial_again_at = Some(Instant::now());
                 } else if e.is_transport() && self.live_tries < LIVE_TRIES {
                     // It never got any sound, so it can simply be tried again.
                     self.dial_again_at = Some(Instant::now() + DIAL_AGAIN);

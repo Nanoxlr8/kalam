@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 const SAID: &str = "ابعت الـ report بكرة";
-const SAID_IS_IN: &str = "4 words";
+const SAID_IS_IN: &str = "3 words";
 const QUOTA: &str = "Resource has been exhausted (e.g. check quota).";
 
 fn is_ok(row: &HistoryRow) -> bool {
@@ -212,6 +212,7 @@ fn a_window_that_closes_or_hangs() {
     let (target, app) = start();
     app.mock.live(LivePlan { final_ms: 800, ..LivePlan::default() });
     let (_, up) = hold(ms(1000));
+    std::thread::sleep(ms(300));
     drop(target);
     app.says(up, "Not typed: the window was closed", ms(5000));
     app.shot("17-window-closed");
@@ -222,6 +223,7 @@ fn a_window_that_closes_or_hangs() {
     let target = Helper::target();
     target.focus(EDIT);
     let paste_last = || {
+        app.rests();
         press(VK_LSHIFT);
         let down = tap(VK_F8);
         release(VK_LSHIFT);

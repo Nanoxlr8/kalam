@@ -20,6 +20,8 @@ pub enum Greeting {
     /// Never answered.
     Silent,
     Close(u16, String),
+    /// This model does not exist any more; all others do.
+    Retired(String),
     /// Refused while it names languages or words.
     RefuseHints,
 }
@@ -185,7 +187,10 @@ impl Session {
             Greeting::RefuseHints if hints => {
                 return self.close(1007, "Unsupported language code 'ar-EG' for this model.").await;
             }
-            Greeting::RefuseHints => {}
+            Greeting::Retired(gone) if first["setup"]["model"] == format!("models/{gone}") => {
+                return self.close(1008, &format!("models/{gone} is not found for API version v1beta")).await;
+            }
+            Greeting::Retired(_) | Greeting::RefuseHints => {}
         }
         // Real sessions were cancelled when sound came before this.
         tokio::select! {

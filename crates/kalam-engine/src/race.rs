@@ -459,8 +459,9 @@ impl Race<'_> {
         if self.empties > 0 {
             return Err(FailReason::NoSpeech);
         }
-        let all = |test: fn(&EngineError) -> bool| !self.errors.is_empty() && self.errors.iter().all(test);
-        if all(|e| matches!(e, EngineError::Connect(_))) && self.running.is_empty() {
+        // A network that dies leaves the open live connection silent; only new ones are refused.
+        let refused = self.errors.iter().any(|e| matches!(e, EngineError::Connect(_)));
+        if refused && self.errors.iter().all(EngineError::is_transport) && self.running.is_empty() {
             self.job.cx.lost_network();
             return Err(FailReason::Offline);
         }
