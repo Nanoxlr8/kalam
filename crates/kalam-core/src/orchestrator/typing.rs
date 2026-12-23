@@ -348,6 +348,12 @@ impl Orchestrator {
         }
     }
 
+    /// The press that asked for it was a mistake. What is already on its way to the app cannot be called back.
+    pub(super) fn drop_errand(&mut self, id: JobId) {
+        self.errands.retain(|errand| errand.id != id);
+        self.typing.take_if(|typing| typing.id == id && typing.stage == TypingStage::Looking);
+    }
+
     /// Types a held text wherever the caret is now.
     pub(super) fn insert_here(&mut self) {
         if let Some(card) = self.take_card_with(PillButton::InsertHere) {

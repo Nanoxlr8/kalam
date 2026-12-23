@@ -1,5 +1,5 @@
 //! One dictation and everything the orchestrator knows about it.
-use super::{Now, PillPhase};
+use super::{HotkeyId, Now, PillPhase};
 use crate::settings::{AppRule, InsertMethod, Settings};
 use crate::types::*;
 use std::sync::Arc;
@@ -11,6 +11,9 @@ const fn ms(value: u64) -> Duration {
 
 /// Held longer than this, the key means "talk while I hold"; shorter is a tap that locks the microphone on.
 pub(super) const TAP: Duration = ms(350);
+/// A press that ends a recording could still turn out to be a shortcut, which the hotkey thread knows within 250 ms.
+/// Without a release the recording ends after this.
+pub(super) const STOP_SURE: Duration = ms(300);
 /// Without a selection there is nothing to edit, so this is the one place that waits for the context. Copying the
 /// selection can take a second; the rest is for a busy PC.
 pub(super) const READING: Duration = ms(1300);
@@ -103,6 +106,8 @@ pub(super) struct Job {
     /// Hands-free: a second press stops it, not the release.
     pub locked: bool,
     pub pressed_at: Now,
+    /// The key that was pressed to end the recording, and when. Its release makes it certain.
+    pub stop_asked: Option<(HotkeyId, Now)>,
     pub mic: String,
     /// When real samples began to arrive. Some = there is audio on disk.
     pub listening_since: Option<Now>,
@@ -153,6 +158,7 @@ impl Job {
             delivery: Delivery::Insert,
             locked: false,
             pressed_at: now,
+            stop_asked: None,
             mic: String::new(),
             listening_since: None,
             last_level_at: now,
@@ -194,6 +200,11 @@ impl Job {
 
     pub fn has_audio(&self) -> bool {
         self.listening_since.is_some()
+    }
+
+    /// Any words at all, even live or doubted ones.
+    pub fn has_text(&self) -> bool {
+        self.words.is_some() || self.spare.is_some() || !self.interim.trim().is_empty()
     }
 
     pub fn mode(&self) -> Option<Mode> {
@@ -304,12 +315,14 @@ impl Job {
     }
 
     pub fn deadline(&self) -> Option<Now> {
-        match self.stage {
+        let stop = self.stop_asked.filter(|_| self.is_recording()).map(|(_, at)| at + STOP_SURE);
+        let stage = match self.stage {
             // Whatever is being typed has its own.
-            Stage::Ready | Stage::Inserting | Stage::Closed(_) => None,
-            Stage::Listening => Some(self.until.min(self.last_level_at + MIC_LOST)),
-            _ => Some(self.until),
-        }
+            Stage::Ready | Stage::Inserting | Stage::Closed(_) => return None,
+            Stage::Listening => self.until.min(self.last_level_at + MIC_LOST),
+            _ => self.until,
+        };
+        Some(stop.map_or(stage, |stop| stop.min(stage)))
     }
 
     pub fn phase(&self) -> PillPhase {
