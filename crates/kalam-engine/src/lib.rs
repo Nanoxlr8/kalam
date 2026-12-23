@@ -11,15 +11,27 @@ pub mod ids {
     pub const GEMINI_CLIP: &str = "gemini-clip";
     /// General model with our full prompt; best control over wording.
     pub const GEMINI_FLASH: &str = "gemini-flash";
+    /// Second vendor, best published result on Egyptian Arabic mixed with English.
+    pub const ELEVENLABS: &str = "elevenlabs";
     pub const GROQ: &str = "groq";
     /// Runs on this PC, no internet.
     pub const LOCAL: &str = "local";
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct Keys {
-    pub gemini: Option<String>,
-    pub groq: Option<String>,
+/// API keys by provider: "gemini", "elevenlabs", "groq". Never printed.
+#[derive(Clone, Default)]
+pub struct Keys(pub std::collections::BTreeMap<String, String>);
+
+impl Keys {
+    pub fn get(&self, provider: &str) -> Option<&str> {
+        self.0.get(provider).map(String::as_str).filter(|k| !k.is_empty())
+    }
+}
+
+impl std::fmt::Debug for Keys {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_set().entries(self.0.keys()).finish()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -36,7 +48,10 @@ pub struct EngineConfig {
 pub struct Endpoints {
     pub gemini_https: String,
     pub gemini_wss: String,
+    pub elevenlabs_https: String,
     pub groq_https: String,
+    /// Where the optional offline model and its runtime are downloaded from.
+    pub downloads_https: String,
 }
 
 impl Default for Endpoints {
@@ -44,7 +59,9 @@ impl Default for Endpoints {
         Endpoints {
             gemini_https: "https://generativelanguage.googleapis.com".into(),
             gemini_wss: "wss://generativelanguage.googleapis.com".into(),
+            elevenlabs_https: "https://api.elevenlabs.io".into(),
             groq_https: "https://api.groq.com".into(),
+            downloads_https: "https://github.com".into(),
         }
     }
 }
@@ -100,6 +117,11 @@ pub enum LocalModelState {
 #[derive(Clone)]
 pub struct Engine {
     _private: Arc<()>,
+}
+
+/// Entry point of the offline helper process (`Kalam.exe --local-engine`). Returns the exit code.
+pub fn local_helper_main() -> i32 {
+    0
 }
 
 impl Engine {

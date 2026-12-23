@@ -57,7 +57,11 @@ pub struct Target {
     /// Focused child control inside it, when Windows reports one. 0 = unknown.
     pub focus_hwnd: isize,
     pub pid: u32,
+    /// Process that owns the focused control. In WebView2 apps (WhatsApp, new Outlook, Teams) it is not `pid`.
+    pub focus_pid: u32,
     pub thread_id: u32,
+    /// Window class of the focused control, for example "Edit" or "Chrome_RenderWidgetHostHWND".
+    pub focus_class: String,
     /// Lower-case file name, for example "whatsapp.exe".
     pub exe: String,
     /// What we show the user, for example "WhatsApp".
@@ -155,6 +159,8 @@ pub enum FailReason {
 pub enum InsertOutcome {
     /// Read back from the field: the text is there.
     Verified,
+    /// The target app itself took the text from us. The normal result where the text cannot be read back.
+    Delivered,
     /// Sent, but the app gives no way to check.
     Sent,
     /// Not typed. The text is safe and one key press away.
@@ -172,6 +178,10 @@ pub enum HoldReason {
     ReadOnly,
     /// The target runs as administrator.
     Elevated,
+    /// The target app is frozen.
+    TargetBusy,
+    /// The user is already typing somewhere else; stealing the focus would be worse than waiting.
+    UserMovedOn,
     /// Ctrl/Alt/Shift/Win stayed down.
     ModifiersHeld,
     /// The user turned typing off: copy only.
