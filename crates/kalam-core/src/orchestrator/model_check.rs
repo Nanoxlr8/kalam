@@ -320,9 +320,11 @@ impl World {
 
     fn carry_out(&mut self, effect: Effect) -> Check {
         match effect {
-            Effect::ReadContext { id } => {
+            Effect::ReadContext { id, selection } => {
+                let edit_starts = self.brain.jobs.iter().any(|job| job.id == id && job.stage == Stage::Reading);
+                ensure!(selection == edit_starts, "{id}: selection {selection}, but an edit starts: {edit_starts}");
                 let context = self.context(id);
-                self.later(700, context);
+                self.later(if selection { 1400 } else { 800 }, context);
             }
             Effect::PrepareInsert { id } => {
                 ensure!(!self.jobs.contains_key(&id), "id {id} used twice");

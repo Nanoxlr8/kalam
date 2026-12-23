@@ -172,7 +172,7 @@ impl Rig {
     /// Answers the look that the last step asked for.
     fn see(&mut self, target: Target, field: Field) -> &mut Self {
         let asked = self.last.iter().find_map(|e| match e {
-            Effect::ReadContext { id } => Some(*id),
+            Effect::ReadContext { id, .. } => Some(*id),
             _ => None,
         });
         let id = asked.expect("nobody looked at the screen");
@@ -1326,8 +1326,35 @@ fn a_voice_edit_without_a_selection_says_so_and_records_nothing() {
         rig.assert_at_rest();
     }
     let mut hung = Rig::new();
-    hung.input(Input::HotkeyDown(HotkeyId::EditSelection)).wait(1100);
+    hung.input(Input::HotkeyDown(HotkeyId::EditSelection)).wait(1400);
     assert_eq!(hung.pill.message, PillMessage::NoSelection, "an app that never answers counts as no selection");
+}
+
+#[test]
+fn only_the_start_of_a_voice_edit_may_copy_the_selection() {
+    let looks = |rig: &Rig| -> Vec<bool> {
+        let look = |e: &Effect| match e {
+            Effect::ReadContext { selection, .. } => Some(*selection),
+            _ => None,
+        };
+        rig.all.iter().filter_map(look).collect()
+    };
+    let mut dictation = Rig::new();
+    let id = dictation.speak();
+    dictation.answer(id, SENTENCE).typed(id).input(Input::HotkeyDown(HotkeyId::PasteLast));
+    assert_eq!(looks(&dictation), [false, false, false], "key-down, key-up, paste last");
+
+    let mut slow = Rig::new();
+    slow.input(Input::HotkeyDown(HotkeyId::EditSelection)).wait(1000);
+    let id = slow.newest();
+    let field = Field { selection: Some("الاجتماع اتأجل".into()), ..text_box() };
+    slow.input(Input::ContextReady { id, target: chat(), field });
+    assert!(slow.did(|e| matches!(e, Effect::StartCapture { .. })), "copying took a whole second");
+    slow.talk(id, 900).input(Input::HotkeyUp(HotkeyId::EditSelection));
+    // This app never tells its selection, so the second look does not know it.
+    slow.see(chat(), text_box()).end_capture(id).answer(id, "الميتنج اتأجل");
+    assert!(slow.did(|e| matches!(e, Effect::Insert { replace_selection: true, .. })));
+    assert_eq!(looks(&slow), [true, false]);
 }
 
 #[test]

@@ -85,7 +85,9 @@ pub enum Effect {
     AbortCapture { id: JobId },
     /// What is the user standing on? Asked at key-down and again at key-up (by then browsers have woken up, and the user
     /// may have clicked elsewhere), and before a text goes to "wherever the caret is now".
-    ReadContext { id: JobId },
+    /// `selection`: a voice edit starts, so copy the selection (Ctrl+C) if the app does not tell it. Never do that
+    /// otherwise: in many apps it copies a whole line, and in a terminal it stops the running program.
+    ReadContext { id: JobId, selection: bool },
     /// Key-down: the user is talking, so there is time to save the clipboard. An `Insert` need not follow.
     PrepareInsert { id: JobId },
     /// Comes before `StartCapture`, so for a dictation the app in front is not known yet; see `EngineContext`.

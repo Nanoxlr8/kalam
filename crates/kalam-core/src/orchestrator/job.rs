@@ -11,8 +11,9 @@ const fn ms(value: u64) -> Duration {
 
 /// Held longer than this, the key means "talk while I hold"; shorter is a tap that locks the microphone on.
 pub(super) const TAP: Duration = ms(350);
-/// Without a selection there is nothing to edit, so this is the one place that waits for the context.
-pub(super) const READING: Duration = ms(1000);
+/// Without a selection there is nothing to edit, so this is the one place that waits for the context. Copying the
+/// selection can take a second; the rest is for a busy PC.
+pub(super) const READING: Duration = ms(1300);
 pub(super) const ARMING: Duration = ms(3000);
 /// The capture worker reports ~30 times a second. This much silence from it means it is gone.
 pub(super) const MIC_LOST: Duration = ms(3000);

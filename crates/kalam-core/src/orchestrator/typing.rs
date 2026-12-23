@@ -201,7 +201,7 @@ impl Orchestrator {
             return;
         }
         (typing.stage, typing.until) = (TypingStage::Looking, self.now + LOOKING);
-        self.out.push(Effect::ReadContext { id: typing.id });
+        self.out.push(Effect::ReadContext { id: typing.id, selection: false });
         self.typing = Some(typing);
     }
 
