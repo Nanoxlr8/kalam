@@ -145,6 +145,9 @@ mod gui {
             }
             let first = kalam.look(new_id());
             println!("{field}, first look: {:?}", first.field);
+            if field == "textarea" {
+                assert_eq!((first.field.before.as_deref(), first.field.after.as_deref()), (Some(""), Some("")), "the label is not text");
+            }
             assert_eq!((first.target.label.as_str(), first.target.kind), ("Edge", AppKind::Browser));
             assert!(arrived(&kalam.dictate("hello عالم world")));
             for _ in 0..5 {

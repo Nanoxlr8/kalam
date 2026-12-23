@@ -23,7 +23,7 @@ mod gui {
     use kalam_core::{AppKind, FieldState, HoldReason, InsertOutcome};
     use std::process::Command;
     use std::sync::mpsc::channel;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     use windows::core::w;
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -519,6 +519,15 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
             unsafe { GetProcessTimes(GetCurrentProcess(), &mut made, &mut ended, &mut kernel, &mut user) }.unwrap();
             (u64::from(kernel.dwLowDateTime) + u64::from(user.dwLowDateTime)) as f64 / 10_000.0
         };
+        let spent_in = |seconds: u64| {
+            let start = busy();
+            std::thread::sleep(Duration::from_secs(seconds));
+            busy() - start
+        };
+        std::thread::sleep(ms(500));
+        let idle = spent_in(5);
+        println!("{idle:.1} ms of processor time in 5 idle seconds");
+        assert!(idle < 20.0);
         let round = || assert!(arrived(&kalam.put(&kalam.look(new_id()), "x")));
         (0..10).for_each(|_| round());
         std::thread::sleep(ms(1500));
@@ -528,11 +537,10 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
         let after = handles();
         println!("handles: {before} before, {after} after 60 inserts");
         assert!(after <= before + 5, "handles leak: {before} -> {after}");
-        let start = busy();
-        std::thread::sleep(ms(10_000));
-        let spent = busy() - start;
-        println!("{spent:.1} ms of processor time in 10 idle seconds");
-        assert!(spent < 20.0);
+        // For a minute the keys are watched, in case the text is to be taken back.
+        let watching = spent_in(10);
+        println!("{watching:.1} ms of processor time in 10 seconds after a dictation");
+        assert!(watching < 100.0);
     }
 
     // ------------------------------------------------------------------ real programs

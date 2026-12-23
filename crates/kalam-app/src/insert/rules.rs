@@ -400,6 +400,17 @@ fn tail(text: &str, count: usize) -> &str {
     text.char_indices().rev().nth(count - 1).map_or(text, |(start, _)| &text[start..])
 }
 
+/// The same characters in another order. Browsers show other programs a line that mixes Arabic with numbers or English in the
+/// order it is painted, not the order it was written in.
+pub fn is_reordered(found: &str, wanted: &str) -> bool {
+    let sorted = |text: &str| {
+        let mut all: Vec<char> = text.chars().collect();
+        all.sort_unstable();
+        all
+    };
+    wanted.chars().any(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fefc}')) && sorted(found) == sorted(wanted)
+}
+
 /// Does `now`, the text before the caret, show that `text` was just added to `earlier`?
 pub fn landed(now: &str, earlier: Option<&str>, text: &str) -> bool {
     const ENOUGH: usize = 40;
@@ -409,7 +420,8 @@ pub fn landed(now: &str, earlier: Option<&str>, text: &str) -> bool {
     }
     let end = tail(&added, ENOUGH);
     if !now.ends_with(end) {
-        return false;
+        let end_of = |text: &str| is_reordered(tail(text, added.chars().count()), &added);
+        return end_of(&now) && !earlier.is_some_and(|earlier| end_of(&letters(earlier)));
     }
     let Some(earlier) = earlier.map(letters) else { return true };
     // "no" after "no": only right if there are two of them now.
@@ -424,7 +436,7 @@ pub fn is_before_caret(before: &str, old: &str) -> bool {
     }
     // `before` may have been cut, so a long `old` is compared by its end.
     let (before, old) = (letters(before), letters(old));
-    before.ends_with(&old) || (before.chars().count() >= 100 && old.ends_with(tail(&before, 100)))
+    before.ends_with(&old) || is_reordered(tail(&before, old.chars().count()), &old) || (before.chars().count() >= 100 && old.ends_with(tail(&before, 100)))
 }
 
 // ------------------------------------------------------------------ the user's clipboard
@@ -641,6 +653,10 @@ mod tests {
         assert!(!landed("yes no", Some("yes no"), "no"), "it was there before");
         assert!(landed("yes no no", Some("yes no"), "no"));
         assert!(landed("fresh text", Some("selected"), "fresh text"), "a selection was replaced");
+        assert!(landed("نص [ كلمة2]", Some("نص"), " [2 كلمة]"), "painted order");
+        assert!(!landed("نص [ كلمة2]", Some("نص [ كلمة2]"), " [2 كلمة]"));
+        assert!(!landed("نص [ كلمة3]", Some("نص"), " [2 كلمة]") && !landed("on", None, "no"));
+        assert!(is_before_caret("نص [ كلمة2]", " [2 كلمة]"));
         assert!(is_before_caret("I said Hello, world. ", "Hello, world."));
         assert!(!is_before_caret("I said Hello, world. And", "Hello, world."));
         assert!(is_before_caret("ok 😀", "😀") && !is_before_caret("ok", "😀") && !is_before_caret("ok", ""));

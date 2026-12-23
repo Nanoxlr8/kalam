@@ -1,6 +1,7 @@
 //! UI Automation, kept at arm's length. Every question runs on a worker thread that owns no window; one that does not come
 //! back in time is left behind and replaced, and an app that did this twice is not asked again.
 //! No event handlers and no tree searches, ever: those are what makes other dictation tools freeze browsers.
+use crate::insert::rules::is_reordered;
 use super::apps::Ask;
 use super::field::{self, Facts, AFTER, BEFORE, MAX_SELECTION};
 use super::win32::yes;
@@ -225,6 +226,10 @@ impl Session {
             facts.has_caret = true;
             facts.caret_read_only = is_read_only(&range);
             (field.before, field.after, field.selection) = around(element, &range);
+            // An empty text box of a browser shows a piece of its label as text.
+            if field.before.as_deref() == Some("") && field.after.as_deref().is_some_and(|after| !after.is_empty()) && is_empty(element) {
+                field.after = Some(String::new());
+            }
             field.caret = rectangle(&range);
         }
         field.state = field::classify(&facts);
@@ -302,10 +307,19 @@ impl Session {
     }
 }
 
+fn is_empty(element: &IUIAutomationElement) -> bool {
+    // SAFETY: COM calls on live interfaces.
+    unsafe {
+        let value = element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId);
+        value.and_then(|value| value.CurrentValue()).is_ok_and(|value| value.is_empty())
+    }
+}
+
 /// Editors replace spaces with non-breaking ones.
 fn same(found: &str, wanted: &str) -> bool {
     let plain = |text: &str| text.replace('\u{a0}', " ");
-    !found.is_empty() && plain(found) == plain(wanted)
+    let (found, wanted) = (plain(found), plain(wanted));
+    !found.is_empty() && (found == wanted || is_reordered(&found, &wanted))
 }
 
 fn clamp(count: usize) -> i32 {
