@@ -393,16 +393,19 @@ impl Clipboard {
         offer(|offer| offer.watched_by_nameless)
     }
 
-    /// Gives the user their clipboard back, unless they copied something in the meantime.
-    pub fn restore(&mut self) {
-        if self.is_borrowed() && self.is_ours() {
-            self.put_back();
+    /// Gives the user their clipboard back, unless they copied something in the meantime. False: another program holds it
+    /// open, so this has to be tried again.
+    pub fn restore(&mut self) -> bool {
+        if self.is_borrowed() && self.is_ours() && !self.put_back() {
+            self.disarm();
+            return false;
         }
         offer(|offer| {
             offer.stage = Stage::Idle;
             offer.text = vec![];
         });
         self.saved = None;
+        true
     }
 
     /// The same after another program put something there on our request.
@@ -413,12 +416,12 @@ impl Clipboard {
         self.saved = None;
     }
 
-    fn put_back(&mut self) {
-        let Some(_opened) = self.open(Duration::from_millis(250)) else { return };
+    fn put_back(&mut self) -> bool {
+        let Some(_opened) = self.open(Duration::from_millis(250)) else { return false };
         if !self.empty() {
-            return;
+            return false;
         }
-        let Some(saved) = &self.saved else { return };
+        let Some(saved) = &self.saved else { return true };
         for (format, bytes) in &saved.formats {
             put_bytes(*format, bytes);
         }
@@ -429,6 +432,7 @@ impl Clipboard {
                 put_bytes(format, &value.to_le_bytes());
             }
         }
+        true
     }
 
     /// An ordinary copy, asked for by the user: it stays, and it belongs in the history.

@@ -38,6 +38,12 @@ fn send(events: &[INPUT]) -> bool {
     unsafe { SendInput(events, size_of::<INPUT>() as i32) as usize == events.len() }
 }
 
+/// An empty mouse event. It makes us the program that received input last, which Windows wants to see before it lets a
+/// program bring a window to the front.
+pub fn claim_input() {
+    send(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwExtraInfo: TAG, ..Default::default() } } }]);
+}
+
 pub fn layout_of(thread: u32) -> HKL {
     // SAFETY: a plain query; an unknown thread gives an empty layout, which means the default one.
     unsafe { GetKeyboardLayout(thread) }
