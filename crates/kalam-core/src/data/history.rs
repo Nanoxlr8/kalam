@@ -235,11 +235,6 @@ impl History {
     }
 }
 
-/// Words the way people count them: separated by spaces.
-pub fn count_words(text: &str) -> u32 {
-    u32::try_from(text.split_whitespace().count()).unwrap_or(u32::MAX)
-}
-
 /// JSON for a database cell. The types used here always serialize; an empty cell reads back as "unknown".
 pub(super) fn to_json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
@@ -325,7 +320,7 @@ fn apply(row: &mut HistoryRow, save: &SaveRow) {
 }
 
 fn set_text(row: &mut HistoryRow, text: &str) {
-    row.words = count_words(text);
+    row.words = crate::text::words(text);
     row.text = (!text.is_empty()).then(|| text.to_string());
 }
 
@@ -501,7 +496,7 @@ mod tests {
         let before = history.get(7).unwrap().unwrap();
         history.correct(7, "ابعت الـ report دلوقتي").unwrap();
         let row = history.get(7).unwrap().unwrap();
-        assert_eq!((row.text.as_deref(), row.words), (Some("ابعت الـ report دلوقتي"), 4));
+        assert_eq!((row.text.as_deref(), row.words), (Some("ابعت الـ report دلوقتي"), 3));
         assert_eq!(row.literal.as_deref(), Some("امم ابعت الريبورت"));
         assert_eq!((row.ts, row.status, row.route), (before.ts, before.status, before.route));
         assert_eq!((ids(&history, "الريبورت"), ids(&history, "report")), (vec![], vec![7]));

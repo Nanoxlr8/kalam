@@ -191,7 +191,11 @@ fn the_user_goes_to_another_window_while_waiting() {
         std::thread::sleep(ms(500));
         to_front(second.window);
         if user_writes {
+            println!("in the other window {:?} after the release", up.elapsed());
             user_types("abc");
+            println!("wrote until {:?} after the release", up.elapsed());
+            std::thread::sleep(ms(2500));
+            println!("first {:?}, second {:?}", first.text(EDIT), second.text(EDIT));
             app.says(up, "Not typed: you had moved on", ms(5000));
             app.shot("16-moved-on");
             assert_eq!(first.text(EDIT), "");

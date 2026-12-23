@@ -23,7 +23,7 @@ mod store;
 pub(crate) mod testing;
 
 pub use attempts::{AttemptEnd, AttemptStatus};
-pub use history::{count_words, Filter, History, ListQuery, Page};
+pub use history::{Filter, History, ListQuery, Page};
 pub use limits::ModelLimits;
 pub use stats::{HomeStats, Period, UsageStats};
 pub use store::{HistoryCondition, Opened, Store};

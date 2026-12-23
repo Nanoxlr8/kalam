@@ -1,6 +1,7 @@
 //! Scenarios, each a sequence of real events with their times. `R..` refers to the numbered requirements in the
 //! complaints research, `P0-..` to the defects of Kalam 1.
 use super::*;
+use crate::audio::VoiceDetector;
 use crate::settings::AppRule;
 
 const SENTENCE: &str = "ابعت الفاتورة للعميل النهارده";
@@ -633,7 +634,15 @@ fn r30_the_tail_is_long_only_while_still_speaking() {
     let tail_after = |quiet_ms: u64| {
         let mut rig = Rig::new();
         let id = rig.begin();
-        rig.talk(id, 1000).hear(id, quiet_ms, 0.05, false).up();
+        // Through the real detector, in the 40 ms steps of the recorder.
+        let mut detector = VoiceDetector::new();
+        for step in 0..(1000 + quiet_ms) / 40 {
+            let loud = if step < 25 { 9_000.0 } else { 0.0 };
+            let frame: Vec<i16> = (0..640).map(|i| ((i as f32 * 0.0875).sin() * loud * (step % 5) as f32 / 4.0) as i16).collect();
+            let heard: Vec<bool> = frame.chunks(320).map(|half| detector.push(half).voiced).collect();
+            rig.hear(id, 40, 0.3, heard.contains(&true));
+        }
+        rig.up();
         let tail = rig.last.iter().find_map(|e| match e {
             Effect::StopCapture { tail, .. } => Some(tail.as_millis()),
             _ => None,
@@ -642,7 +651,7 @@ fn r30_the_tail_is_long_only_while_still_speaking() {
     };
     assert_eq!(tail_after(0), 250);
     assert_eq!(tail_after(150), 250);
-    assert_eq!(tail_after(300), 60, "nothing to wait for");
+    assert_eq!(tail_after(440), 60, "nothing to wait for");
 }
 
 // --- several dictations at once

@@ -272,7 +272,8 @@ impl Orchestrator {
     pub(super) fn stop(&mut self, id: JobId, at: Now) {
         let now = self.now;
         let Some(job) = self.jobs.iter().find(|job| job.id == id) else { return };
-        let quiet = job.last_voice_at.is_some_and(|voice| now.saturating_sub(voice) >= ALREADY_QUIET);
+        // The voice detector looks past the gaps between syllables, so its first quiet level already means a real pause.
+        let quiet = job.last_voice_at.is_some_and(|voice| voice < job.last_level_at);
         // The tail is counted from the moment the user was done, not from when we were sure of it.
         let tail = if quiet { SHORT_TAIL } else { TAIL }.saturating_sub(now.saturating_sub(at));
         self.stop_with_tail(id, at, tail);

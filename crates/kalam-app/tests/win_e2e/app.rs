@@ -156,7 +156,11 @@ impl App {
 
     #[track_caller]
     pub fn rests(&self) {
-        wait_for("the resting pill", ms(65_000), || self.pill().starts_with(RESTING));
+        let since = Instant::now();
+        while !self.pill().starts_with(RESTING) {
+            assert!(since.elapsed() < ms(65_000), "the pill never rests: {:?}", self.diary_since(since - ms(10_000)));
+            std::thread::sleep(ms(20));
+        }
     }
 
     pub fn said(&self, since: Instant, words: &str) -> Option<Instant> {
