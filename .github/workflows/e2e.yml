@@ -25,12 +25,12 @@ jobs:
       - run: cargo test --release -p kalam-app --features rig --test win_e2e --no-run
       - name: From the key to the history
         timeout-minutes: 10
-        run: cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture dictation::
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture dictation::'
       - name: When things go wrong
         if: success() || failure()
         timeout-minutes: 15
-        run: cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture trouble::
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture trouble::'
       - name: Speed and cost
         if: success() || failure()
         timeout-minutes: 15
-        run: cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture numbers::
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture numbers::'
