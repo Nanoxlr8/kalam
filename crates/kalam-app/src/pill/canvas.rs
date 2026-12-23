@@ -285,7 +285,14 @@ impl Canvas {
 
     /// Where (0, 0) is, in whole pixels, so that edges stay sharp.
     pub fn set_origin(&mut self, x: i32, y: i32) {
-        let at = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: x as f32 / self.scale, M32: y as f32 / self.scale };
+        let at = Matrix3x2 {
+            M11: 1.0,
+            M12: 0.0,
+            M21: 0.0,
+            M22: 1.0,
+            M31: x as f32 / self.scale,
+            M32: y as f32 / self.scale,
+        };
         // SAFETY: only between `begin` and `end`.
         unsafe { self.target.SetTransform(&at) };
     }
@@ -433,7 +440,8 @@ impl Canvas {
                 layout.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                 if width.is_some() {
                     let dots = self.write.CreateEllipsisTrimmingSign(&format)?;
-                    let how = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
+                    let how =
+                        DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
                     layout.SetTrimming(&how, &dots)?;
                 }
             }

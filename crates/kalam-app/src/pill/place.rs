@@ -138,7 +138,8 @@ impl Screen {
         }
         let (gap, tall) = (self.px(CARET_GAP), self.px(RESERVED[1]));
         let open = self.frame(spot, self.px(RESERVED[0]), tall);
-        let near = Rect { left: open.left - gap, top: open.top - gap, right: open.right + gap, bottom: open.bottom + gap };
+        let near =
+            Rect { left: open.left - gap, top: open.top - gap, right: open.right + gap, bottom: open.bottom + gap };
         if !near.touches(&caret) {
             return spot;
         }

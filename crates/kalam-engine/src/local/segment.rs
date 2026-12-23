@@ -96,8 +96,10 @@ impl Segmenter {
     }
 
     fn cut(&mut self, at: usize) -> Phrase {
-        let voiced_secs = self.voiced();
-        self.voiced_before += voiced_secs;
+        // What stays behind keeps its share of the speech, or it would pass for silence and be trimmed.
+        let all = at >= self.pcm.len();
+        let voiced_secs = if all { self.voiced() } else { self.voiced() * at as f32 / self.pcm.len() as f32 };
+        self.voiced_before = if all { self.detector.voiced_secs() } else { self.voiced_before + voiced_secs };
         let rest = self.pcm.split_off(at);
         let pcm = std::mem::replace(&mut self.pcm, rest);
         self.start += pcm.len() as u64;
@@ -207,7 +209,7 @@ mod tests {
         let (during, after) = cut(&pcm);
         assert!(during.len() >= 2);
         let all: Vec<i16> = during.iter().chain(&after).flat_map(|p| p.pcm.clone()).collect();
-        assert_eq!(all, pcm);
+        assert!(all == pcm, "{} of {} samples", all.len(), pcm.len());
         assert!(during.iter().chain(&after).all(|p| secs(p) <= 20.0));
     }
 

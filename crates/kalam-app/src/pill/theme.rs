@@ -187,8 +187,9 @@ fn high_contrast() -> bool {
     let mut state = HIGHCONTRASTW { cbSize: size, ..Default::default() };
     let out = Some((&mut state as *mut HIGHCONTRASTW).cast());
     // SAFETY: this query fills the structure whose size is given twice.
-    let asked =
-        unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, out, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default()) };
+    let asked = unsafe {
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, out, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default())
+    };
     asked.is_ok() && state.dwFlags.contains(HCF_HIGHCONTRASTON)
 }
 
