@@ -282,7 +282,7 @@ fn a_voice_edit_that_only_wrote_the_instruction_down_is_done_by_flash() {
     assert!(parts.contains("a long text") && parts.contains("make it shorter"), "{parts}");
     // Too long for the live engine's own field: it is asked to write the instruction down.
     assert_eq!(run(2, &"long ".repeat(20_000)).text, "short");
-    let setup = rig.mock.seen().into_iter().filter(|s| s.model == LIVE).next_back().unwrap();
+    let setup = rig.mock.seen().into_iter().rfind(|s| s.model == LIVE).unwrap();
     assert_eq!(setup.body["inputAudioTranscription"]["mode"], "VERBATIM");
     // "Delete everything" is a real answer.
     rig.mock.live(LivePlan { literal: "delete everything".into(), text: Some(String::new()), ..LivePlan::default() });
