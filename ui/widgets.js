@@ -5,8 +5,8 @@
 
   // ---- buttons
 
-  K.button = (label, onclick, { kind = '', iconName, title, disabled } = {}) =>
-    h('button', { type: 'button', class: `btn ${kind}`.trim(), onclick, title, disabled }, iconName && icon(iconName), h('span', null, label));
+  K.button = (label, onclick, { kind = '', iconName } = {}) =>
+    h('button', { type: 'button', class: `btn ${kind}`.trim(), onclick }, iconName && icon(iconName), h('span', null, label));
 
   K.iconButton = (iconName, label, onclick, props = {}) =>
     h('button', { type: 'button', class: 'ghost icon-only', 'aria-label': label, title: label, onclick, ...props }, icon(iconName));
@@ -119,39 +119,25 @@
   /** A setter through which the field also keeps the right reading direction. */
   function aimed(el) {
     el.addEventListener('input', () => K.aim(el));
-    el.put = (text) => { el.value = text; K.aim(el); if (el.fit) el.fit(); };
+    el.put = (text) => { el.value = text; K.aim(el); };
     K.aim(el);
     return el;
   }
 
   K.input = (props) => aimed(h('input', { type: 'text', class: 'field', autocomplete: 'off', spellcheck: 'false', ...props }));
 
-  /** Grows with its text, so a signature or an address is seen whole. */
-  K.textarea = (props) => {
-    const el = h('textarea', { class: 'field area', rows: 1, spellcheck: 'false', ...props });
-    el.fit = () => {
-      if (!el.isConnected) return;
-      el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-    };
-    el.addEventListener('input', el.fit);
-    requestAnimationFrame(el.fit);
-    return aimed(el);
-  };
+  /** Grows with its text (field-sizing in the CSS), so a signature or an address is seen whole. */
+  K.textarea = (props) => aimed(h('textarea', { class: 'field area', rows: 1, spellcheck: 'false', ...props }));
 
   // ---- keys
 
-  const KEY_NAMES = {
-    ctrl: 'Ctrl', shift: 'Shift', alt: 'Alt', win: 'Win', esc: 'Esc', space: 'Space', tab: 'Tab', enter: 'Enter',
-    'caps lock': 'Caps Lock', 'scroll lock': 'Scroll Lock', pause: 'Pause', insert: 'Insert',
-    mouse4: 'Mouse 4', mouse5: 'Mouse 5', x1: 'Mouse 4', x2: 'Mouse 5',
-  };
-  const keyLabel = (part) => KEY_NAMES[part] || part.replace(/(^|[ _])(\w)/g, (_, gap, letter) => (gap ? ' ' : '') + letter.toUpperCase());
+  /** "shift+scroll_lock" -> ["Shift", "Scroll Lock"], "mouse4" -> ["Mouse 4"] */
+  const keyLabels = (name) => name.split('+').filter(Boolean)
+    .map((part) => part.trim().replace(/^mouse(?=\d)/, 'mouse ').replace(/(^|[ _])(\w)/g, (_, gap, letter) => (gap && ' ') + letter.toUpperCase()));
 
   /** "shift+f8" as two key caps. Always reads left to right, also in Arabic. */
-  K.keys = (name, extra = '') => h('span', { class: `keys ${extra}`.trim(), dir: 'ltr' },
-    name.split('+').filter(Boolean).map((part) => h('kbd', null, keyLabel(part.trim()))));
-  K.keysText = (name) => name.split('+').filter(Boolean).map((part) => keyLabel(part.trim())).join(' + ');
+  K.keys = (name, extra = '') => h('span', { class: `keys ${extra}`.trim(), dir: 'ltr' }, keyLabels(name).map((label) => h('kbd', null, label)));
+  K.keysText = (name) => keyLabels(name).join(' + ');
 
   // ---- page furniture
 
@@ -160,7 +146,7 @@
     actions.some(Boolean) && h('div', { class: 'head-actions' }, actions));
 
   /** One line of a settings group: words on one side, the control on the other. */
-  K.row = (title, note, control, { below, className = '' } = {}) => h('div', { class: `line ${className}`.trim() },
+  K.row = (title, note, control, { below } = {}) => h('div', { class: 'line' },
     h('div', { class: 'line-main' },
       h('div', { class: 'line-text' }, h('div', { class: 'line-title' }, title), note && h('div', { class: 'line-note' }, note)),
       control && h('div', { class: 'line-control' }, control)),
@@ -290,6 +276,6 @@
   };
 
   K.copyRow = async (id, literal) => {
-    if (await K.ask('history.copy', { id, literal })) K.toast(t(literal ? 'copied_literal' : 'copied'), { key: 'copied', kind: 'good' });
+    if (await K.ask('history.copy', { id, literal })) K.toast(t(literal ? 'copied_literal' : 'copied'), { key: 'copied' });
   };
 })();

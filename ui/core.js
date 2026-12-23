@@ -266,7 +266,7 @@ window.K = (() => {
     K.emit(name, data);
   }
 
-  /** Engine cooldowns arrive as "seconds left"; remember the moment they end and redraw once when the first one does. */
+  /** Engine cooldowns arrive as "seconds left": remember the moment they end, and redraw once when the first one does. */
   let cooldownTimer = 0;
   function watchCooldowns() {
     const now = Date.now();
@@ -280,8 +280,6 @@ window.K = (() => {
       cooldownTimer = setTimeout(() => { watchCooldowns(); K.emit('engines', K.state.engines); }, next - now + 50);
     }
   }
-  K.coolingSecs = (engine) => Math.max(0, Math.ceil(((engine.until || 0) - Date.now()) / 1000));
-
   K.load = async () => {
     const { settings, ...rest } = await K.call('init', {}, 15000);
     Object.assign(K.state, rest);
@@ -302,15 +300,19 @@ window.K = (() => {
   }
   K.acceptSettings = acceptSettings;
 
+  let newestSave = 0;
+
+  /** Sends everything not confirmed yet, so only the answer to the newest call matters; older ones would show old values. */
   async function sendUnsaved() {
-    const patch = Object.fromEntries(unsaved);
-    if (!Object.keys(patch).length) return;
+    const mine = ++newestSave;
     try {
-      const full = await K.call('settings.set', { patch });
-      for (const [key, value] of Object.entries(patch)) if (unsaved.get(key) === value) unsaved.delete(key);
+      const full = await K.call('settings.set', { patch: Object.fromEntries(unsaved) });
+      if (mine !== newestSave) return;
+      unsaved.clear();
       K.dropToast('unsaved');
       acceptSettings(full);
     } catch (error) {
+      if (mine !== newestSave) return;
       K.dropToast('saved');
       K.toast(K.t('not_saved'), { key: 'unsaved', kind: 'bad', detail: error.message, action: K.t('try_again'), run: sendUnsaved, stay: true });
     }
@@ -337,7 +339,7 @@ window.K = (() => {
     undoStep = step;
     K.toast(message || K.t('saved'), {
       key: 'saved', kind: 'good', action: K.t('undo'),
-      run: () => { undoStep = null; K.emit('undo'); K.save(step.before, { quiet: true }); },
+      run: () => { undoStep = null; K.emit('undo', Object.keys(step.before)); K.save(step.before, { quiet: true }); },
       gone: () => { if (undoStep === step) undoStep = null; },
     });
   }
@@ -370,18 +372,29 @@ window.K = (() => {
     if (toast.gone) toast.gone();
   };
 
-  /** A short message at the bottom. The same `key` replaces the previous one instead of stacking. */
-  K.toast = (text, { key = `t${toastCount++}`, kind = 'info', detail = '', action, run, gone, stay = false } = {}) => {
-    const previous = toasts.get(key);
-    if (previous) { clearTimeout(previous.timer); previous.el.remove(); toasts.delete(key); }
-    const el = K.h('div', { class: `toast ${kind}` },
-      K.icon({ good: 'check', bad: 'warn', info: 'info' }[kind]),
+  function toastElement(key, { text, kind, detail, action, stay }) {
+    const act = () => { const { run } = toasts.get(key); K.dropToast(key); run(); };
+    return K.h('div', { class: `toast ${kind}` },
+      K.icon({ good: 'check', bad: 'warn' }[kind]),
       K.h('div', { class: 'toast-text' }, K.h('b', null, text), detail && K.h('span', { dir: 'auto' }, detail)),
-      action && K.h('button', { class: 'link', onclick: () => { K.dropToast(key); run(); } }, action),
+      action && K.h('button', { class: 'link', onclick: act }, action),
       stay && K.h('button', { class: 'ghost icon-only', 'aria-label': K.t('dismiss'), onclick: () => K.dropToast(key) }, K.icon('close')));
+  }
+
+  /**
+   * A short message at the bottom. The same `key` replaces the previous one instead of stacking; when it also reads the
+   * same it is kept as it is, so a click on its button lands even if a save happened in between.
+   */
+  K.toast = (text, { key = `t${toastCount++}`, kind = 'good', detail = '', action = '', run, gone, stay = false } = {}) => {
+    const look = { text, kind, detail, action, stay };
+    const previous = toasts.get(key);
+    const same = previous && K.same(previous.look, look);
+    if (previous) clearTimeout(previous.timer);
+    if (previous && !same) previous.el.remove();
+    const el = same ? previous.el : toastElement(key, look);
     const timer = stay ? 0 : setTimeout(() => K.dropToast(key), action ? 6000 : 3500);
-    toasts.set(key, { el, timer, gone });
-    document.getElementById('toasts').append(el);
+    toasts.set(key, { el, look, timer, run, gone });
+    if (!same) document.getElementById('toasts').append(el);
     while (toasts.size > 3) K.dropToast(toasts.keys().next().value);
   };
 

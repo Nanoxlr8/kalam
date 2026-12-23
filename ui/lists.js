@@ -99,7 +99,12 @@
     function rowView(row) {
       const hint = h('p', { class: 'field-hint', role: 'status' });
       const change = (patch, soon = true) => { Object.assign(row.now, patch); refreshHints(); send(); if (!soon) send.now(); };
-      const remove = K.iconButton('trash', t('delete'), () => { list.remove(row); render(); el.focus(); });
+      const remove = K.iconButton('trash', t('delete'), () => {
+        list.remove(row);
+        render();
+        el.focus();
+        if (!row.saved && !K.same(row.now, list.blank)) K.toast(t('deleted'), { action: t('undo'), run: () => { list.rows.unshift(row); render(); send(); } });
+      });
       const node = h('div', { class: 'edit-row' }, draw(row, change), remove, hint);
       node.addEventListener('focusout', (event) => { if (!node.contains(event.relatedTarget)) send.now(); });
       return { el: node, hint };
@@ -116,7 +121,7 @@
     }
 
     let undone = false;
-    ctx.on('undo', () => { undone = true; });
+    ctx.on('undo', (keys) => { undone = keys.includes(list.key); });
     ctx.on('settings', (settings) => {
       if (undone) shown.clear();
       if (list.accept(settings[list.key], undone) || undone) render();

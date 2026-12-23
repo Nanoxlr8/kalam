@@ -96,7 +96,9 @@
       status.replaceChildren(h('i', { class: 'dot' }), statusText(phase), listening ? timer : '');
       title.replaceChildren(...[headline(phase)].flat());
       live.replaceChildren(...explain(phase));
+      const focused = side.contains(document.activeElement);
       side.replaceChildren(...actions(phase));
+      if (focused) side.firstChild.focus();   // Start became Stop: Space must still work
     }
 
     draw();
@@ -122,25 +124,25 @@
 
   // ---- last dictation
 
-  function lastCard(row) {
+  function lastCard(row, retry) {
     if (!row) {
       return [h('div', { class: 'card-head' }, h('h2', null, t('last'))), h('p', { class: 'last-empty' }, t('last_empty'))];
     }
     return [
       h('div', { class: 'card-head' }, h('h2', null, t('last')), h('span', { class: 'quiet facts' }, h('bdi', null, K.outcomeText(row)), h('bdi', null, K.time(row.ts)))),
       K.rowText(row, 'last-text'),
-      h('div', { class: 'card-foot' }, lastActions(row)),
+      h('div', { class: 'card-foot' }, lastActions(row, retry)),
     ];
   }
 
-  const retryButton = (row) => row.has_audio
-    && K.button(t('retry'), (event) => K.busy(event.currentTarget, () => K.ask('history.retry', { id: row.id })), { iconName: 'retry' });
+  const retryButton = (row, retry) => row.has_audio
+    && K.button(t('retry'), (event) => K.busy(event.currentTarget, () => retry(row)), { iconName: 'retry' });
 
-  const lastActions = (row) => [
+  const lastActions = (row, retry) => (row.text ? [
     K.button(t('copy'), () => K.copyRow(row.id, false), { iconName: 'copy' }),
     row.literal && row.literal !== row.text && K.button(t('copy_literal'), () => K.copyRow(row.id, true), { iconName: 'literal' }),
-    retryButton(row),
-  ];
+    retryButton(row, retry),
+  ] : []);
 
   // ---- numbers
 
@@ -188,8 +190,8 @@
     const local = K.state.local_model;
     if (engine.engine === 'local' && local && local.state !== 'ready') return { level: 'off', text: t('engine_not_installed') };
     if (engine.engine !== 'local' && !engine.has_key) return { level: 'off', text: t('engine_no_key') };
-    const secs = K.coolingSecs(engine);
-    if (secs) return { level: 'rest', text: t('engine_resting', { time: K.span(secs) }) };
+    const rest = engine.until - Date.now();
+    if (rest > 0) return { level: 'rest', text: rest < 60000 ? t('engine_soon') : t('engine_resting', { time: K.time(engine.until / 1000) }) };
     if (engine.p50_ms) return { level: 'ok', text: K.ms(engine.p50_ms) };
     return { level: 'ok', text: t('engine_ready') };
   };
@@ -212,7 +214,8 @@
 
   const pendingNote = (count) => K.note('info', t('pending_note', { n: count }), K.button(t('show'), () => K.goto('history', 'failed')));
   /** What went wrong with the newest dictation, with the way out right next to it (R16). */
-  const failedNote = (row) => K.note('bad', row.status === 'failed' ? K.failText(row.error) : t('fail_no_speech'), K.failFix(row.error), retryButton(row));
+  const failedNote = (row, retry) => (row.status === 'pending' ? K.note('info', t('row_working'))
+    : K.note('bad', row.status === 'failed' ? K.failText(row.error) : t('fail_no_speech'), K.failFix(row.error), retryButton(row, retry)));
 
   K.pages.home = (ctx) => {
     const top = h('div', { class: 'notices' });
@@ -225,8 +228,13 @@
     let failed = null;   // a newer one that has none
     let pending = 0;
 
-    const drawLast = (next) => { row = next; last.replaceChildren(...lastCard(next)); };
-    const drawNotices = () => top.replaceChildren(...[failed && failedNote(failed), pending && pendingNote(pending)].filter(Boolean));
+    const drawLast = (next) => { row = next; last.replaceChildren(...lastCard(next, retry)); };
+    const drawNotices = () => top.replaceChildren(...[failed && failedNote(failed, retry), pending && pendingNote(pending)].filter(Boolean));
+
+    const retry = (which) => {
+      const isLast = which === row;
+      return K.retry(ctx, which, () => (isLast ? row : failed), (next) => { if (isLast) drawLast(next); else { failed = next; drawNotices(); } });
+    };
 
     async function load() {
       try {
@@ -259,9 +267,7 @@
       drawNotices();
       if (next.status !== 'pending') reload();
     });
-    ctx.on('engines', () => strip.replaceChildren(...engineStrip()));
-    ctx.on('local_model', () => strip.replaceChildren(...engineStrip()));
-    ctx.on('settings', () => strip.replaceChildren(...engineStrip()));
+    for (const name of ['engines', 'local_model', 'settings']) ctx.on(name, () => strip.replaceChildren(...engineStrip()));
     ctx.cleanup(K.hideTip);
     load();
 

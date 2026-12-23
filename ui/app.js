@@ -18,14 +18,11 @@
   // ---- frame
 
   function sidebar() {
-    const link = (page) => h('button', { type: 'button', class: 'nav', 'data-page': page, title: t(page), onclick: () => K.goto(page) }, icon(page), h('span', null, t(page)));
+    const link = (page) => h('button', { type: 'button', class: 'nav', 'data-page': page, title: `${t(page)} (Ctrl+${PAGES.indexOf(page) + 1})`, onclick: () => K.goto(page) }, icon(page), h('span', null, t(page)));
     const other = K.lang === 'ar' ? 'en' : 'ar';
-    const dark = matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark';
-    const flip = () => {
-      const theme = K.state.settings.ui_theme;
-      return theme === 'system' ? dark : theme === 'dark' ? 'light' : 'dark';
-    };
-    const nextTheme = flip();
+    const { ui_theme: theme } = K.state.settings;
+    const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    const nextTheme = dark ? 'light' : 'dark';
     return h('aside', { class: 'side' }, K.brand(),
       h('nav', { 'aria-label': t('pages') }, PAGES.slice(0, -1).map(link)),
       h('div', { class: 'side-end' }, link('settings'),

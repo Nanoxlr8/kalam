@@ -66,7 +66,7 @@ window.KalamMock = (() => {
     engines: [
       { engine: 'gemini-live', model: 'gemini-transcribe-live-1', has_key: hasKey, cooldown_secs: 0, p50_ms: hasKey ? 460 : null, p90_ms: 790, last_error: null },
       { engine: 'gemini-clip', model: 'gemini-transcribe-1', has_key: hasKey, cooldown_secs: 0, p50_ms: hasKey ? 1240 : null, p90_ms: 2100, last_error: null },
-      { engine: 'gemini-flash', model: 'gemini-3.5-flash-lite', has_key: hasKey, cooldown_secs: hasKey ? 95 : 0, p50_ms: 1700, p90_ms: 3100, last_error: hasKey ? '429: requests per minute' : null },
+      { engine: 'gemini-flash', model: 'gemini-3.5-flash-lite', has_key: hasKey, cooldown_secs: hasKey ? 1500 : 0, p50_ms: 1700, p90_ms: 3100, last_error: hasKey ? '429: requests per minute' : null },
       { engine: 'elevenlabs', model: 'scribe_v3', has_key: false, cooldown_secs: 0, p50_ms: null, p90_ms: null, last_error: null },
       { engine: 'groq', model: 'whisper-large-v3-turbo', has_key: false, cooldown_secs: 0, p50_ms: null, p90_ms: null, last_error: null },
       { engine: 'local', model: 'cohere-transcribe-nano', has_key: true, cooldown_secs: 0, p50_ms: null, p90_ms: null, last_error: null },

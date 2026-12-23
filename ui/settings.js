@@ -32,7 +32,7 @@
 
   // ---- hotkeys (R22: any key or mouse button, with conflict warnings)
 
-  let capturing = null;   // stops the capture that is running, if any
+  let capturing = null;   // the setting whose key is being picked
 
   /** While Windows is telling us which key was pressed, the page itself must not react to it. */
   const swallow = (event) => { event.preventDefault(); event.stopPropagation(); };
@@ -123,12 +123,12 @@
     const select = K.select(t('mic'), micOptions(), read('mic_id') || DEFAULT_MIC, (id) => {
       const mic = K.state.mics.find((m) => m.id === id);
       K.save({ mic_id: id || null, mic_name: mic ? mic.name : null });
-      if (testing) listen(true);
+      if (testing) listen();
     });
     const meter = K.levelMeter();
     const verdict = h('span', { class: 'quiet', role: 'status' });
     const warning = h('div', { class: 'mic-warning' });
-    const button = K.button(t('mic_test'), () => (testing ? stop() : listen(false)), { iconName: 'mic' });
+    const button = K.button(t('mic_test'), () => (testing ? stop() : listen()), { iconName: 'mic' });
     const box = h('div', { class: 'mic-test' }, button, meter, verdict);
     let testing = false;
     let heard = false;
@@ -140,7 +140,7 @@
       if (!testing) meter.set(0);
     }
 
-    async function listen(again) {
+    async function listen() {
       testing = true;
       heard = false;
       paint();
@@ -149,7 +149,7 @@
       const done = await K.ask('mic.test', { on: true, id: read('mic_id') });
       if (!ctx.alive) return;
       if (!done) { testing = false; paint(); verdict.textContent = ''; return; }
-      if (!again && !testing) return;
+      if (!testing) return;
       patience = ctx.later(() => {
         if (testing && !heard) verdict.replaceChildren(t('mic_silent'), ' ', h('button', { type: 'button', class: 'link', onclick: () => K.ask('open', { what: 'mic_privacy' }) }, t('mic_privacy')));
       }, 5000);
@@ -179,7 +179,7 @@
     });
     ctx.listen(document, 'visibilitychange', () => { if (document.hidden) stop(); });
     ctx.cleanup(stop);
-    if (autoTest) listen(false);
+    if (autoTest) listen();
     return { select, box, warning };
   };
 
@@ -458,7 +458,7 @@
     ],
     data: () => [
       K.group(null,
-        K.row(t('export'), t('export_note'), fileButton('data.export', t('export_button'), 'up', (reply) => { if (reply.saved) K.toast(t('exported'), { kind: 'good' }); })),
+        K.row(t('export'), t('export_note'), fileButton('data.export', t('export_button'), 'up', (reply) => { if (reply.saved) K.toast(t('exported')); })),
         K.row(t('import'), t('import_note'), fileButton('data.import', t('import_button'), 'down', imported))),
       K.group(null,
         K.row(t('data_dir'), h('span', { dir: 'ltr', class: 'path' }, K.state.data_dir), K.button(t('open'), () => K.ask('open', { what: 'data_dir' }), { iconName: 'external' })),
@@ -470,7 +470,7 @@
 
   function clearHistory() {
     const button = K.confirmButton(K.button(t('clear_all'), null, { kind: 'quiet-danger' }), t('clear_all_sure'), async () => {
-      if (await K.busy(button, () => K.ask('history.clear', {}, 60000))) K.toast(t('history_cleared'), { kind: 'good' });
+      if (await K.busy(button, () => K.ask('history.clear', {}, 60000))) K.toast(t('history_cleared'));
     });
     return button;
   }
@@ -495,7 +495,7 @@
   function imported(settings) {
     if (settings === true || K.same(settings, K.state.settings)) return;
     K.acceptSettings(settings);
-    K.toast(t('imported'), { kind: 'good' });
+    K.toast(t('imported'));
   }
 
   K.pages.settings = (ctx, startTab) => {

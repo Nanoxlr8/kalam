@@ -6,6 +6,7 @@
   const PAGE = 50;
   const CHUNK = 25;
   const RETRY_PATIENCE = 60000;
+  const LONG = 700;   // letters; about eight lines
 
   // ---- finding words
 
@@ -58,18 +59,49 @@
 
   // ---- one row
 
+  const retrying = new Set();   // rows sent again whose answer has not come yet
+  K.on('row', (row) => { if (row.status !== 'pending') retrying.delete(row.id); });
+
+  /** Still being recorded or transcribed. A row left behind by a crash or an offline spell is only waiting. */
+  const isRunning = (row) => row.status === 'pending' && !row.error
+    && (retrying.has(row.id) || Date.now() / 1000 - row.ts < (K.state.settings.max_minutes + 2) * 60);
+
+  /**
+   * Sends a recording again. `show(row)` draws the row as being written, and as it was when nothing comes back;
+   * the result itself arrives as a `row` event. `current()` is the row now on screen.
+   */
+  K.retry = async (ctx, row, current, show) => {
+    if (!(await K.ask('history.retry', { id: row.id })) || !ctx.alive || current() !== row) return;
+    const waiting = { ...row, status: 'pending', text: null, error: null };
+    retrying.add(row.id);
+    show(waiting);
+    ctx.later(() => {
+      if (current() !== waiting) return;
+      retrying.delete(row.id);
+      show(row);
+      K.toast(t('retry_slow'), { kind: 'bad' });
+    }, RETRY_PATIENCE);
+  };
+
   /** The words, or what happened instead of words. Also used for "last dictation" on Home. */
   K.rowText = (row, className, search = '') => {
     if (row.text) return K.words(row.text, className, search ? (line) => highlighted(line, search) : undefined);
     const waiting = row.status === 'pending';
-    const text = waiting ? t(row.error ? 'row_waiting' : 'row_working')
+    const text = waiting ? t(isRunning(row) ? 'row_working' : 'row_waiting')
       : row.status === 'empty' ? t('fail_no_speech')
         : row.status === 'cancelled' ? t('row_cancelled') : K.failText(row.error);
     const detail = row.status === 'failed' && row.error && typeof row.error.detail === 'string' && ['server', 'internal', 'rejected'].includes(row.error.code) && row.error.detail;
     return h('div', { class: `row-state ${row.status} ${className}` },
-      waiting && !row.error ? h('i', { class: 'spinner' }) : icon(row.status === 'failed' ? 'warn' : 'info'),
+      isRunning(row) ? h('i', { class: 'spinner' }) : icon(row.status === 'failed' ? 'warn' : 'info'),
       h('div', null, text, detail && h('small', { dir: 'auto' }, detail)));
   };
+
+  /** A twenty-minute dictation shows its beginning; one press opens the rest. */
+  function shortened(text) {
+    const more = h('button', { type: 'button', class: 'link', onclick: () => { text.classList.remove('long'); more.remove(); } }, t('show_all'));
+    text.classList.add('long');
+    return [text, more];
+  }
 
   function rowMeta(row) {
     const speed = row.total_ms || row.final_ms;
@@ -87,11 +119,10 @@
     const act = (name, iconName, label, key) => h('button', {
       type: 'button', class: 'ghost icon-only', 'data-act': name, 'aria-label': label, title: key ? `${label} (${key})` : label, tabindex: -1,
     }, icon(iconName));
-    const busy = row.status === 'pending' && !row.error;
     const literal = row.literal && row.literal !== row.text;
     return h('div', { class: 'row-actions' },
       row.has_audio && act('play', 'play', t('play'), 'P'),
-      row.has_audio && !busy && act('retry', 'retry', t('retry'), 'R'),
+      row.has_audio && !isRunning(row) && act('retry', 'retry', t('retry'), 'R'),
       row.text && act('correct', 'edit', t('correct'), 'E'),
       literal && act('literal', 'literal', t('copy_literal')),
       row.text && act('copy', 'copy', t('copy'), 'C'),
@@ -216,8 +247,20 @@
     ctx.cleanup(() => seen.disconnect());
 
     function show(chunk, visible) {
-      if (visible && !chunk.mounted) mount(chunk);
+      if (visible && !chunk.mounted) {
+        if (chunk.grew) keepView(() => mount(chunk)); else mount(chunk);
+        chunk.grew = false;
+      }
       else if (!visible && chunk.mounted && !chunk.el.contains(document.activeElement) && !chunk.el.querySelector('.playing')) unmount(chunk);
+    }
+
+    /** Changes something above what is being read without moving it. The browser's own anchoring gives up right after a scroll. */
+    function keepView(change) {
+      const top = scroller.getBoundingClientRect().top;
+      const seenRow = scroller.scrollTop > 0 && [...el.querySelectorAll('.row')].find((node) => node.getBoundingClientRect().bottom > top + 80);
+      const before = seenRow && seenRow.getBoundingClientRect().top;
+      change();
+      if (seenRow && seenRow.isConnected) scroller.scrollTop += seenRow.getBoundingClientRect().top - before;
     }
 
     function unmount(chunk) {
@@ -279,7 +322,8 @@
       if (corrections.has(row.id) && row.text) {
         openCorrection(node, row);
       } else {
-        main.append(K.rowText(row, 'row-text', search), h('div', { class: 'row-foot' }, rowMeta(row), row.status === 'failed' && K.failFix(row.error), rowActions(row)));
+        const text = K.rowText(row, 'row-text', search);
+        main.append(...(row.text && row.text.length > LONG && !search ? shortened(text) : [text]), h('div', { class: 'row-foot' }, rowMeta(row), row.status === 'failed' && K.failFix(row.error), rowActions(row)));
       }
     }
 
@@ -330,12 +374,12 @@
         if (node && !corrections.has(row.id)) paintRow(node, row);
         return true;
       },
-      prepend: (row) => {
-        const first = chunks[0];
-        if (!first || first.rows.length >= CHUNK * 2) { addChunk([row], true); if (chunks[1] && chunks[1].mounted) mount(chunks[1]); return; }
+      prepend: (row) => keepView(() => {
+        const [first] = chunks;
+        if (first.rows.length >= CHUNK * 2) { addChunk([row], true); if (first.mounted) mount(first); return; }
         first.rows.unshift(row);
-        if (first.mounted) mount(first);
-      },
+        if (first.mounted) mount(first); else first.grew = true;
+      }),
       remove: (id) => {
         const chunk = chunkOf(id);
         if (!chunk) return;
@@ -390,7 +434,7 @@
       copy: (id) => K.copyRow(id, false),
       literal: (id) => K.copyRow(id, true),
       play: (id, button, node) => K.busy(button, () => audio.toggle(id, node)),
-      retry: (id, button) => K.busy(button, () => retry(id)),
+      retry: (id, button) => K.busy(button, () => K.retry(ctx, list.find(id), () => list.find(id), list.update)),
       correct: (id) => list.startCorrection(id),
       delete: (id, button) => askDelete(id, button),
       key: (event, rows) => {
@@ -402,17 +446,6 @@
       },
     };
     const list = rowList(ctx, scroller, act);
-
-    async function retry(id) {
-      const row = list.find(id);
-      if (!(await K.ask('history.retry', { id }))) return;
-      if (list.find(id) !== row) return;   // already updated by an event
-      list.update({ ...row, status: 'pending', text: null, error: null });
-      ctx.later(() => {
-        const now = list.find(id);
-        if (now && now.status === 'pending' && !now.error) { list.update(row); K.toast(t('retry_slow'), { kind: 'bad' }); }
-      }, RETRY_PATIENCE);
-    }
 
     function askDelete(id, button) {
       if (button.dataset.asks) return;
@@ -513,7 +546,7 @@
       if (!(await K.busy(wipe, () => K.ask('history.clear', {}, 60000)))) return;
       corrections.clear();
       audio.stop();
-      K.toast(t('history_cleared'), { kind: 'good' });
+      K.toast(t('history_cleared'));
       load();
     });
 
