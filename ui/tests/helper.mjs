@@ -48,7 +48,7 @@ const oneOf = (...values) => (v) => values.includes(v);
 const orNull = (check) => (v) => v === null || check(v);
 const optional = (check) => (v) => v === undefined || check(v);
 const listOf = (shape) => (v) => Array.isArray(v) && v.every((item) => shapeError(shape, item) === '');
-const provider = oneOf('gemini', 'groq');
+const provider = oneOf('gemini', 'elevenlabs', 'groq');
 const mode = oneOf('smart', 'exact', 'rewrite');
 const method = oneOf('auto', 'paste', 'type', 'copy_only');
 const whole = (v) => Number.isInteger(v) && v >= 0;
@@ -62,7 +62,7 @@ const SETTINGS = {
   app_rules: listOf({ exe: (v) => /^[^\\/\s][^\\/]*\.exe$/.test(v) && v === v.toLowerCase(), mode: orNull(mode), method: orNull(method), style: is('string'), private: is('boolean') }),
   snippets: listOf({ trigger: (v) => v.trim() !== '', text: (v) => v.trim() !== '' }), replacements: listOf({ from: (v) => v.trim() !== '', to: (v) => v.trim() !== '' }),
   vocabulary: (v) => Array.isArray(v) && v.every((word) => typeof word === 'string' && word.trim() === word && word !== ''),
-  engine_order: (v) => Array.isArray(v) && v.length === new Set(v).size && v.every(oneOf('gemini-live', 'gemini-clip', 'gemini-flash', 'groq', 'local')),
+  engine_order: (v) => Array.isArray(v) && v.length === new Set(v).size && v.every(oneOf('gemini-live', 'gemini-clip', 'gemini-flash', 'elevenlabs', 'groq', 'local')),
   ui_lang: oneOf('ar', 'en'), ui_theme: oneOf('light', 'dark', 'system'), pill: oneOf('always', 'while_dictating'), pill_pos: orNull(Array.isArray),
 };
 const patch = (v) => Object.keys(v).length > 0 && Object.entries(v).every(([key, value]) => SETTINGS[key] && SETTINGS[key](value));
@@ -74,7 +74,7 @@ export const COMMANDS = {
   'history.list': { search: is('string'), before: orNull(whole), limit: (v) => whole(v) && v > 0 && v <= 100, filter: oneOf('all', 'failed') },
   'history.copy': { id: whole, literal: is('boolean') }, 'history.delete': { id: whole }, 'history.clear': {}, 'history.retry': { id: whole }, 'history.audio': { id: whole }, 'history.correct': { id: whole, text: is('string') },
   'stats.home': {}, 'stats.usage': { period: oneOf('today', '7d', '30d') }, copy: { text: is('string') },
-  open: { what: oneOf('data_dir', 'logs', 'gemini_key', 'groq_key', 'mic_privacy', 'webview') }, 'local.download': {}, 'local.remove': {},
+  open: { what: oneOf('data_dir', 'logs', 'gemini_key', 'elevenlabs_key', 'groq_key', 'mic_privacy', 'webview') }, 'local.download': {}, 'local.remove': {},
   'mic.test': { on: is('boolean'), id: orNull(is('string')) }, 'data.export': {}, 'data.import': {},
 };
 

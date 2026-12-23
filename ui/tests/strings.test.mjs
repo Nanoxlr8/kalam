@@ -23,10 +23,10 @@ const BUILT = {
   mode_: ['smart', 'exact', 'rewrite', 'smart_note', 'exact_note', 'rewrite_note'],
   phase_: ['idle', 'arming', 'listening', 'working', 'done', 'held', 'notice', 'error'], hero_: ['arming', 'listening', 'working', 'held', 'error'],
   dialect_: ['egyptian', 'gulf', 'levantine', 'msa', 'auto'], method_: ['auto', 'paste', 'type', 'copy_only'],
-  held_: ['target_gone', 'no_text_field', 'password', 'read_only', 'elevated', 'modifiers_held', 'copy_only', 'error'],
+  held_: ['target_gone', 'no_text_field', 'password', 'read_only', 'elevated', 'target_busy', 'user_moved_on', 'modifiers_held', 'copy_only', 'error'],
   fail_: ['no_speech', 'no_api_key', 'bad_api_key', 'rate_limited', 'offline', 'timeout', 'server', 'rejected', 'mic_unavailable', 'mic_silent', 'mic_unavailable_unnamed', 'mic_silent_unnamed', 'internal'],
-  engine_: ['gemini-live', 'gemini-clip', 'gemini-flash', 'groq', 'local'].flatMap((id) => [id, `${id}_note`]),
-  hotkey_: ['in_use', 'reserved', 'types_text', 'duplicate'], limit_: ['rpd', 'rpm', 'tpm'], provider_: ['gemini', 'groq'], key_get_: ['gemini', 'groq'],
+  engine_: ['gemini-live', 'gemini-clip', 'gemini-flash', 'elevenlabs', 'groq', 'local'].flatMap((id) => [id, `${id}_note`]),
+  hotkey_: ['in_use', 'reserved', 'types_text', 'duplicate'], limit_: ['rpd', 'rpm', 'tpm'], provider_: ['gemini', 'elevenlabs', 'groq'].flatMap((name) => [name, `${name}_note`]),
   tab_: ['dictation', 'engines', 'typing', 'privacy', 'look', 'data'], theme_to_: ['dark', 'light'],
 };
 const built = Object.entries(BUILT).flatMap(([prefix, ends]) => ends.map((end) => prefix + end));
@@ -40,7 +40,7 @@ test('both languages have the same keys and the same placeholders', () => {
 });
 
 test('Arabic is Arabic and English is English', () => {
-  const sameInBoth = new Set(['provider_gemini', 'provider_groq', 'engine_gemini-live', 'engine_gemini-clip', 'engine_gemini-flash', 'engine_groq', 'w_try_phrase']);
+  const sameInBoth = new Set(['provider_gemini', 'provider_elevenlabs', 'provider_groq', 'engine_elevenlabs', 'engine_gemini-live', 'engine_gemini-clip', 'engine_gemini-flash', 'engine_groq', 'w_try_phrase']);
   for (const key of Object.keys(en).filter((name) => !sameInBoth.has(name))) {
     for (const text of forms(ar[key])) if (/\p{L}/u.test(text.replace(/\{\w+\}/g, ''))) assert.match(text, /[\u0600-\u06FF]/, `ar.${key}`);
     for (const text of forms(en[key])) assert.doesNotMatch(text.replace('ميتنج', ''), /[\u0600-\u06FF]/, `en.${key}`);

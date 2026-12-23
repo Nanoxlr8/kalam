@@ -34,7 +34,7 @@ window.KalamMock = (() => {
     const words = wordCount(text);
     const speed = 380 + ((i * 137) % 260) + (i % 17 === 5 ? 700 : 0);
     const row = {
-      id, ts, kind: { kind: 'dictate', mode: 'smart' }, status: 'ok', text, literal, error: null, outcome: { code: i % 4 === 1 ? 'sent' : 'verified' },
+      id, ts, kind: { kind: 'dictate', mode: 'smart' }, status: 'ok', text, literal, error: null, outcome: { code: ['verified', 'delivered', 'verified', 'sent'][i % 4] },
       app, app_label: label, audio_secs: words * 0.42 + 0.8, words, route: i % 11 === 6 ? GROQ : LIVE, usage, final_ms: speed - 60, total_ms: speed, has_audio: i < 60,
     };
     if (i % 23 === 7) Object.assign(row, { status: 'failed', text: null, literal: null, words: 0, error: { code: 'rate_limited', detail: 34 }, outcome: null, total_ms: null, final_ms: null, has_audio: true });
@@ -62,13 +62,14 @@ window.KalamMock = (() => {
   const hasKey = !query.has('nokey');
   const state = {
     version: '2.0.0', data_dir: 'C:\\Users\\User\\AppData\\Roaming\\Kalam', autostart_blocked: false, mics,
-    keys: { gemini: { saved: hasKey, hint: hasKey ? '…x9Qk' : '' }, groq: { saved: false, hint: '' } },
+    keys: { gemini: { saved: hasKey, hint: hasKey ? '…x9Qk' : '' }, elevenlabs: { saved: false, hint: '' }, groq: { saved: false, hint: '' } },
     engines: [
       { engine: 'gemini-live', model: 'gemini-transcribe-live-1', has_key: hasKey, cooldown_secs: 0, p50_ms: hasKey ? 460 : null, p90_ms: 790, last_error: null },
       { engine: 'gemini-clip', model: 'gemini-transcribe-1', has_key: hasKey, cooldown_secs: 0, p50_ms: hasKey ? 1240 : null, p90_ms: 2100, last_error: null },
       { engine: 'gemini-flash', model: 'gemini-3.5-flash-lite', has_key: hasKey, cooldown_secs: hasKey ? 95 : 0, p50_ms: 1700, p90_ms: 3100, last_error: hasKey ? '429: requests per minute' : null },
+      { engine: 'elevenlabs', model: 'scribe_v3', has_key: false, cooldown_secs: 0, p50_ms: null, p90_ms: null, last_error: null },
       { engine: 'groq', model: 'whisper-large-v3-turbo', has_key: false, cooldown_secs: 0, p50_ms: null, p90_ms: null, last_error: null },
-      { engine: 'local', model: 'whisper-small', has_key: true, cooldown_secs: 0, p50_ms: null, p90_ms: null, last_error: null },
+      { engine: 'local', model: 'cohere-transcribe-nano', has_key: true, cooldown_secs: 0, p50_ms: null, p90_ms: null, last_error: null },
     ],
     local_model: { state: 'not_installed', download_mb: 488 },
     limits: {

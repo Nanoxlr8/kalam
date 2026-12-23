@@ -15,7 +15,7 @@
       K.keyField(ctx, 'gemini'),
       K.note('privacy', t('free_tier_note')),
       h('details', { class: 'other-ways' }, h('summary', null, t('w_other')),
-        h('h2', null, t('provider_groq')), h('p', { class: 'line-note' }, t('provider_groq_note')), K.keyField(ctx, 'groq'),
+        ['elevenlabs', 'groq'].map((name) => [h('h2', null, t(`provider_${name}`)), h('p', { class: 'line-note' }, t(`provider_${name}_note`)), K.keyField(ctx, name)]),
         h('h2', null, t('provider_local')), h('p', { class: 'line-note' }, t('provider_local_note')), K.localModel(ctx)),
     ];
   }

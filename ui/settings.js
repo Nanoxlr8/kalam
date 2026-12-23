@@ -190,10 +190,9 @@
 
   // ---- keys
 
-  const PROVIDERS = {
-    gemini: { page: 'gemini_key', looksLike: (key) => !/^gsk_/.test(key) },
-    groq: { page: 'groq_key', looksLike: (key) => !/^(AIza|AQ\.)/.test(key) },
-  };
+  const PROVIDERS = ['gemini', 'elevenlabs', 'groq'];
+  const KEY_SHAPES = { gemini: /^(AIza|AQ\.)/, elevenlabs: /^sk_/, groq: /^gsk_/ };
+  const ownerOf = (key) => PROVIDERS.find((name) => KEY_SHAPES[name].test(key));
   const TEST_PATIENCE = 20000;
   const keyDrafts = {};   // typed but not saved yet; memory only, never written anywhere
 
@@ -235,7 +234,8 @@
     async function submit(raw) {
       const key = raw.replace(/["'\s]/g, '');
       if (!key || busy) return;
-      if (!PROVIDERS[engine].looksLike(key)) { say('bad', t('key_other_provider')); return; }
+      const owner = ownerOf(key);
+      if (owner && owner !== engine) { say('bad', t('key_other_provider', { name: t(`provider_${owner}`) })); return; }
       busy = true;
       say('busy', t('key_testing'));
       const result = await testKey(ctx, engine, key);
@@ -278,7 +278,7 @@
 
     function entryView() {
       const field = K.input({ type: 'password', placeholder: t('key_ph'), 'aria-label': t('key_label', { name: t(`provider_${engine}`) }), value: keyDrafts[engine] || '' });
-      const get = K.button(t(`key_get_${engine}`), () => K.ask('open', { what: PROVIDERS[engine].page }), { iconName: 'external' });
+      const get = K.button(t('key_get'), () => K.ask('open', { what: `${engine}_key` }), { iconName: 'external' });
       const keep = K.button(t('key_save'), () => submit(field.value));
       // The strong button is the next step: get a first key, then save it.
       const lead = () => { get.classList.toggle('primary', !field.value && !K.canDictate()); keep.classList.toggle('primary', Boolean(field.value)); };
@@ -421,8 +421,7 @@
     ],
     engines: (ctx) => [
       K.group(t('keys'),
-        K.row(t('provider_gemini'), t('provider_gemini_note'), null, { below: K.keyField(ctx, 'gemini') }),
-        K.row(t('provider_groq'), t('provider_groq_note'), null, { below: K.keyField(ctx, 'groq') }),
+        PROVIDERS.map((name) => K.row(t(`provider_${name}`), t(`provider_${name}_note`), null, { below: K.keyField(ctx, name) })),
         K.row(t('provider_local'), t('provider_local_note'), null, { below: K.localModel(ctx) })),
       K.note('privacy', t('free_tier_note')),
       engineOrder(ctx),

@@ -133,30 +133,23 @@
     ];
   }
 
-  function lastActions(row) {
-    if (row.status === 'pending') return [];
-    const retry = row.has_audio && K.button(t('retry'), (event) => K.busy(event.currentTarget, () => K.ask('history.retry', { id: row.id })), { iconName: 'retry' });
-    if (!row.text) return [retry, K.failFix(row.error)];
-    return [
-      K.button(t('copy'), () => K.copyRow(row.id, false), { iconName: 'copy' }),
-      row.literal && row.literal !== row.text && K.button(t('copy_literal'), () => K.copyRow(row.id, true), { iconName: 'literal' }),
-      retry,
-    ];
-  }
+  const retryButton = (row) => row.has_audio
+    && K.button(t('retry'), (event) => K.busy(event.currentTarget, () => K.ask('history.retry', { id: row.id })), { iconName: 'retry' });
+
+  const lastActions = (row) => [
+    K.button(t('copy'), () => K.copyRow(row.id, false), { iconName: 'copy' }),
+    row.literal && row.literal !== row.text && K.button(t('copy_literal'), () => K.copyRow(row.id, true), { iconName: 'literal' }),
+    retryButton(row),
+  ];
 
   // ---- numbers
 
   function speedCard(latency) {
-    const recent = (latency && latency.recent) || [];
     const head = h('div', { class: 'card-head' }, h('h2', null, t('speed')), h('span', { class: 'quiet' }, t('speed_note')));
-    const newest = latency && (latency.last_ms || recent[recent.length - 1]);
-    if (!newest) return [head, h('p', { class: 'quiet pad' }, t('speed_empty'))];
-    // Drawn oldest to newest; a list that starts with the latest timing came newest first.
-    const values = recent[0] === latency.last_ms ? [...recent].reverse() : [...recent];
-    if (values[values.length - 1] !== newest) values.push(newest);
+    if (!latency.last_ms) return [head, h('p', { class: 'quiet pad' }, t('speed_empty'))];
     return [head,
-      h('div', { class: 'figure' }, h('b', { class: 'num' }, K.secsText(newest)), h('span', null, t('secs'))),
-      K.sparkline(values, K.ms, t('speed_chart')),
+      h('div', { class: 'figure' }, h('b', { class: 'num' }, K.secsText(latency.last_ms)), h('span', null, t('secs'))),
+      K.sparkline(latency.recent, K.ms, t('speed_chart')),
       h('dl', { class: 'pairs' },
         latency.p50 ? h('div', null, h('dt', null, t('usually')), h('dd', { class: 'num' }, K.ms(latency.p50))) : null,
         latency.p90 ? h('div', null, h('dt', null, t('slowest')), h('dd', { class: 'num' }, K.ms(latency.p90))) : null)];
@@ -217,10 +210,9 @@
 
   // ---- page
 
-  function notices(pending) {
-    if (!pending) return [];
-    return [K.note('info', t('pending_note', { n: pending }), K.button(t('show'), () => K.goto('history', 'failed')))];
-  }
+  const pendingNote = (count) => K.note('info', t('pending_note', { n: count }), K.button(t('show'), () => K.goto('history', 'failed')));
+  /** What went wrong with the newest dictation, with the way out right next to it (R16). */
+  const failedNote = (row) => K.note('bad', row.status === 'failed' ? K.failText(row.error) : t('fail_no_speech'), K.failFix(row.error), retryButton(row));
 
   K.pages.home = (ctx) => {
     const top = h('div', { class: 'notices' });
@@ -229,15 +221,19 @@
     const today = h('section', { class: 'panel today' }, h('div', { class: 'skeleton tall' }));
     const numbers = h('div', { class: 'stats' }, speed, today);
     const strip = h('section', { class: 'engine-strip' }, engineStrip());
-    let row = null;
+    let row = null;      // the newest dictation that has text
+    let failed = null;   // a newer one that has none
+    let pending = 0;
 
     const drawLast = (next) => { row = next; last.replaceChildren(...lastCard(next)); };
+    const drawNotices = () => top.replaceChildren(...[failed && failedNote(failed), pending && pendingNote(pending)].filter(Boolean));
 
     async function load() {
       try {
         const stats = await K.call('stats.home');
         if (!ctx.alive) return;
-        top.replaceChildren(...notices(stats.pending));
+        pending = stats.pending;
+        drawNotices();
         speed.replaceChildren(...speedCard(stats.latency).filter(Boolean));
         today.replaceChildren(...todayCard(stats));
         drawLast(stats.last);
@@ -252,7 +248,15 @@
     const reload = K.debounce(load, 300);
     ctx.cleanup(reload.cancel);
     ctx.on('row', (next) => {
-      if (!row || next.id >= row.id) drawLast(next);
+      if (next.text) {
+        if (!row || next.id >= row.id) drawLast(next);
+        if (failed && failed.id <= next.id) failed = null;
+      } else if (['failed', 'empty'].includes(next.status)) {
+        failed = next;
+      } else if (failed && failed.id <= next.id) {
+        failed = null;
+      }
+      drawNotices();
       if (next.status !== 'pending') reload();
     });
     ctx.on('engines', () => strip.replaceChildren(...engineStrip()));

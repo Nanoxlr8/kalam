@@ -9,8 +9,12 @@
 
   // ---- finding words
 
-  const FOLD = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ئ': 'ي', 'ؤ': 'و', 'ة': 'ه' };
-  const SILENT = /[\u064B-\u065F\u0670\u0640\u200B-\u200F\u202A-\u202E\u2066-\u2069]/;
+  /** Same rules as the app's own search (data/search.rs), so what it finds is what gets highlighted. */
+  const FOLD = {
+    'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ئ': 'ي', 'ی': 'ي', 'ؤ': 'و', 'ة': 'ه', 'ک': 'ك', '؟': '?', '،': ',', '؛': ';',
+    ...Object.fromEntries([...'٠١٢٣٤٥٦٧٨٩'].map((digit, i) => [digit, String(i)])),
+  };
+  const SILENT = /[\u0610-\u061A\u061C\u0621\u0640\u064B-\u065F\u0670\u06D6-\u06DC\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/;
 
   /** Lower-case letters without tashkeel, with the forms people mix up made equal; `at[i]` is where letter i came from. */
   function fold(text) {
@@ -235,7 +239,7 @@
         nodes.push(elements.get(row.id) || rowElement(row));
       }
       chunk.el.style.height = '';
-      keepFocus(() => chunk.el.replaceChildren(...nodes));
+      K.place(chunk.el, nodes);
       chunk.mounted = true;
       if (!tabRow || !tabRow.isConnected) setTabRow(el.querySelector('.row'));
     }
@@ -414,7 +418,7 @@
       if (button.dataset.asks) return;
       button.dataset.asks = '1';
       K.confirmButton(button, t('delete_sure'), () => remove(id));
-      button.click();
+      button.arm();
     }
 
     async function remove(id) {
@@ -515,7 +519,7 @@
 
     ctx.on('row', (row) => {
       if (list.update(row)) return;
-      if (search || (filter === 'failed' && row.status !== 'failed')) return;
+      if (search || (filter === 'failed' && !row.error)) return;
       if (!list.count) { load(); return; }
       list.prepend(row);
     });

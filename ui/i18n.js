@@ -62,9 +62,10 @@ window.KalamStrings = {
     history_empty: 'Nothing here yet', history_empty_text: 'Hold {key} in any app and say something.',
 
     // where the text went
-    typed: 'Typed', typed_in: 'Typed in {app}', sent: 'Sent', sent_to: 'Sent to {app}',
+    typed: 'Typed', typed_in: 'Typed in {app}', delivered: 'Delivered', delivered_to: 'Delivered to {app}', sent: 'Sent', sent_to: 'Sent to {app}',
     held_target_gone: 'Not typed: the window was closed', held_no_text_field: 'Not typed: no text box was selected', held_password: 'Not typed: that is a password box',
     held_read_only: 'Not typed: that text can’t be edited', held_elevated: 'Not typed: that app runs as administrator', held_modifiers_held: 'Not typed: Ctrl, Alt, Shift or Windows stayed down',
+    held_target_busy: 'Not typed: that app was frozen', held_user_moved_on: 'Not typed: you had moved on to something else',
     held_copy_only: 'Copied, not typed', held_error: 'Not typed',
 
     // why it failed
@@ -126,10 +127,11 @@ window.KalamStrings = {
     max_minutes: 'Longest recording', max_minutes_note: 'Kalam warns you one minute before the end.',
 
     keys: 'Accounts', provider_gemini: 'Google Gemini', provider_gemini_note: 'The main engine. A free key is enough for everyday use.',
-    provider_groq: 'Groq', provider_groq_note: 'A second free account that steps in when Google is slow or full. Recommended.',
+    provider_elevenlabs: 'ElevenLabs', provider_elevenlabs_note: 'Recommended backup for when Google is slow or full. Very good with Egyptian and English together. Its free plan is for personal use; work needs a paid one.',
+    provider_groq: 'Groq', provider_groq_note: 'One more free backup, used when the others can’t answer.',
     provider_local: 'Offline engine', provider_local_note: 'Runs on this PC. Works without internet, and nothing leaves the PC.',
-    key_label: '{name} key', key_ph: 'Paste the key here', key_save: 'Save', key_get_gemini: 'Get a free key', key_get_groq: 'Get a free key', key_test: 'Test', key_replace: 'Replace', key_remove_sure: 'Remove the key?', key_removed: 'Key removed.',
-    key_testing: 'Checking the key…', key_works: 'It works. Answered in {time}.', key_failed: 'The key did not pass.', key_save_anyway: 'Save it anyway', key_other_provider: 'This key belongs to the other service. Paste it there.',
+    key_label: '{name} key', key_ph: 'Paste the key here', key_save: 'Save', key_get: 'Get a free key', key_test: 'Test', key_replace: 'Replace', key_remove_sure: 'Remove the key?', key_removed: 'Key removed.',
+    key_testing: 'Checking the key…', key_works: 'It works. Answered in {time}.', key_failed: 'The key did not pass.', key_save_anyway: 'Save it anyway', key_other_provider: 'This key is from {name}. Paste it in its own box.',
     free_tier_note: 'With a free key, Google may use your recordings to improve its products, and people may review them. For client work or anything private, use a paid key or the offline engine.',
     local_download: 'Download ({size} MB)', local_downloading: 'Downloading the offline engine', local_ready: 'Installed', local_remove_sure: 'Delete it from this PC?', local_failed: 'The download failed.',
 
@@ -138,7 +140,8 @@ window.KalamStrings = {
     'engine_gemini-live': 'Gemini Live', 'engine_gemini-live_note': 'Writes while you talk, so the text is ready when you let go.',
     'engine_gemini-clip': 'Gemini Transcribe', 'engine_gemini-clip_note': 'Gets the whole recording after you let go.',
     'engine_gemini-flash': 'Gemini Flash', 'engine_gemini-flash_note': 'Follows your style best, a little slower.',
-    engine_groq: 'Groq', engine_groq_note: 'A very fast backup from another company.',
+    engine_elevenlabs: 'ElevenLabs', engine_elevenlabs_note: 'Strong with Arabic and English in one sentence.',
+    engine_groq: 'Groq', engine_groq_note: 'A very fast last resort online.',
     engine_local: 'Offline', engine_local_note: 'On this PC, no internet needed.',
 
     method: 'How text goes in', method_short: 'Goes in by', method_note: 'Automatic picks the safest way for each app. Your clipboard is put back after.',
@@ -237,9 +240,10 @@ window.KalamStrings = {
     history_empty: 'لسه مفيش حاجة', history_empty_text: 'خليك دايس على {key} في أي برنامج وقول أي حاجة.',
 
     // where the text went
-    typed: 'اتكتب', typed_in: 'اتكتب في {app}', sent: 'اتبعت', sent_to: 'اتبعت لـ {app}',
+    typed: 'اتكتب', typed_in: 'اتكتب في {app}', delivered: 'وصل', delivered_to: 'وصل لـ {app}', sent: 'اتبعت', sent_to: 'اتبعت لـ {app}',
     held_target_gone: 'ما اتكتبش: الشباك اتقفل', held_no_text_field: 'ما اتكتبش: ما كنتش واقف في مكان كتابة', held_password: 'ما اتكتبش: دي خانة باسورد',
     held_read_only: 'ما اتكتبش: النص ده ما بيتعدلش', held_elevated: 'ما اتكتبش: البرنامج شغال كمسؤول (Administrator)', held_modifiers_held: 'ما اتكتبش: زرار Ctrl أو Alt أو Shift أو Windows فضل مضغوط',
+    held_target_busy: 'ما اتكتبش: البرنامج كان مهنّج', held_user_moved_on: 'ما اتكتبش: كنت بدأت تكتب في مكان تاني',
     held_copy_only: 'اتنسخ من غير كتابة', held_error: 'ما اتكتبش',
 
     // why it failed
@@ -301,10 +305,11 @@ window.KalamStrings = {
     max_minutes: 'أطول تسجيل', max_minutes_note: 'كلام بينبهك قبل النهاية بدقيقة.',
 
     keys: 'الحسابات', provider_gemini: 'Google Gemini', provider_gemini_note: 'المحرك الأساسي. المفتاح المجاني يكفي الاستخدام اليومي.',
-    provider_groq: 'Groq', provider_groq_note: 'حساب مجاني تاني بيدخل لما جوجل يبطّأ أو يوصل للحد. ننصحك بيه.',
+    provider_elevenlabs: 'ElevenLabs', provider_elevenlabs_note: 'احتياطي ننصحك بيه لما جوجل يبطّأ أو يوصل للحد. شاطر جدًا في المصري مع الإنجليزي. الباقة المجانية للاستخدام الشخصي بس، والشغل محتاج باقة مدفوعة.',
+    provider_groq: 'Groq', provider_groq_note: 'احتياطي مجاني كمان، بيدخل لما الباقي ما يردش.',
     provider_local: 'محرك من غير نت', provider_local_note: 'شغال على الجهاز نفسه. مش محتاج نت، ومفيش حاجة بتخرج من الجهاز.',
-    key_label: 'مفتاح {name}', key_ph: 'الزق المفتاح هنا', key_save: 'احفظ', key_get_gemini: 'هات مفتاح مجاني', key_get_groq: 'هات مفتاح مجاني', key_test: 'جرّبه', key_replace: 'غيّره', key_remove_sure: 'تشيل المفتاح؟', key_removed: 'المفتاح اتشال.',
-    key_testing: 'بتأكد من المفتاح…', key_works: 'شغال. رد في {time}.', key_failed: 'المفتاح ما نفعش.', key_save_anyway: 'احفظه برضه', key_other_provider: 'المفتاح ده بتاع الخدمة التانية. الزقه في خانتها.',
+    key_label: 'مفتاح {name}', key_ph: 'الزق المفتاح هنا', key_save: 'احفظ', key_get: 'هات مفتاح مجاني', key_test: 'جرّبه', key_replace: 'غيّره', key_remove_sure: 'تشيل المفتاح؟', key_removed: 'المفتاح اتشال.',
+    key_testing: 'بتأكد من المفتاح…', key_works: 'شغال. رد في {time}.', key_failed: 'المفتاح ما نفعش.', key_save_anyway: 'احفظه برضه', key_other_provider: 'المفتاح ده بتاع {name}. الزقه في خانته.',
     free_tier_note: 'بالمفتاح المجاني، جوجل ممكن يستخدم تسجيلاتك في تحسين منتجاته، وممكن ناس تراجعها. لشغل العملا أو أي حاجة خاصة، استخدم مفتاح مدفوع أو المحرك اللي من غير نت.',
     local_download: 'نزّله ({size} ميجا)', local_downloading: 'بينزّل المحرك', local_ready: 'متثبت', local_remove_sure: 'تمسحه من الجهاز؟', local_failed: 'التنزيل ما كملش.',
 
@@ -313,7 +318,8 @@ window.KalamStrings = {
     'engine_gemini-live': 'Gemini Live', 'engine_gemini-live_note': 'بيكتب وإنت بتتكلم، فالنص بيبقى جاهز أول ما تسيب الزرار.',
     'engine_gemini-clip': 'Gemini Transcribe', 'engine_gemini-clip_note': 'بياخد التسجيل كله بعد ما تسيب الزرار.',
     'engine_gemini-flash': 'Gemini Flash', 'engine_gemini-flash_note': 'أحسن واحد في الأسلوب، بس أبطأ شوية.',
-    engine_groq: 'Groq', engine_groq_note: 'احتياطي سريع جدًا من شركة تانية.',
+    engine_elevenlabs: 'ElevenLabs', engine_elevenlabs_note: 'شاطر في العربي مع الإنجليزي في نفس الجملة.',
+    engine_groq: 'Groq', engine_groq_note: 'آخر احتياطي على النت، وسريع جدًا.',
     engine_local: 'من غير نت', engine_local_note: 'على الجهاز نفسه، ومش محتاج نت.',
 
     method: 'النص بيتكتب إزاي', method_short: 'بيتكتب إزاي', method_note: 'التلقائي بيختار أضمن طريقة لكل برنامج. واللي كنت ناسخه بيرجع مكانه.',

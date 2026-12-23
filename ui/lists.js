@@ -111,8 +111,7 @@
       const nodes = list.rows.map((row) => shown.get(row.uid).el);
       const wanted = nodes.length ? [head, ...nodes] : [whenEmpty()];
       el.classList.toggle('panel', nodes.length > 0);
-      const current = [...el.childNodes];
-      if (wanted.length !== current.length || wanted.some((node, i) => node !== current[i])) el.replaceChildren(...wanted);
+      K.place(el, wanted);
       refreshHints();
     }
 

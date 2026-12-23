@@ -29,6 +29,13 @@ window.K = (() => {
   K.h = (tag, props, ...kids) => fill(document.createElement(tag), props, kids);
   K.svg = (tag, props, ...kids) => fill(document.createElementNS(SVG_NS, tag), props, kids);
 
+  /** Makes `nodes` the children of `el`, moving only what changed: scroll position and focus stay with what is kept. */
+  K.place = (el, nodes) => {
+    const keep = new Set(nodes);
+    for (const node of [...el.childNodes]) if (!keep.has(node)) node.remove();
+    nodes.forEach((node, i) => { if (el.childNodes[i] !== node) el.insertBefore(node, el.childNodes[i] || null); });
+  };
+
   const drawn = new Map();
 
   function drawIcon(name) {

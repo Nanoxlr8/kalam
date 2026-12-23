@@ -64,6 +64,7 @@
     if (welcoming || !K.pages[page]) return;
     K.flush();
     current = { page, option };
+    if (!main) return;   // still starting; it opens there
     showPage();
     main.focus({ preventScroll: true });
   };

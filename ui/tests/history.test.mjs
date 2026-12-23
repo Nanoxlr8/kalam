@@ -57,7 +57,7 @@ test('paging asks for rows older than the last one it has', async () => {
   const page = await history('rows=120');
   await page.evaluate(async () => { const main = document.getElementById('main'); for (let i = 0; i < 40; i++) { main.scrollTop += 900; await new Promise((next) => setTimeout(next, 20)); } });
   const asked = await page.sent('history.list');
-  assert.deepEqual(asked.map((args) => args.before), [null, 170, 120]);
+  assert.deepEqual(asked.map((args) => args.before), [null, 171, 121]);
   await page.done();
 });
 
@@ -142,6 +142,7 @@ test('correcting a text suggests dictionary entries and adds them with one press
   await page.press('.correct textarea', 'Control+Enter');
   await page.waitForSelector('.suggest .chip');
   await page.click('.suggest .chip');
+  await page.waitForFunction(() => window.KalamMock.settings.replacements.length === 3);
   assert.deepEqual((await page.setting('replacements')).at(-1), { from: 'مظبوط', to: 'مضبوط' });
   assert.equal(await page.locator('.suggest').count(), 0);
   await page.click('.toast .link');

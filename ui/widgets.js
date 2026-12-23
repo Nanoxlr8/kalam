@@ -34,19 +34,19 @@
       button.replaceChildren(...calm);
       if (label) button.setAttribute('aria-label', label);
     };
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      if (armedAt) {
-        if (Date.now() - armedAt < 350) return;
-        disarm();
-        act();
-        return;
-      }
+    button.arm = () => {
       armedAt = Date.now();
       button.classList.add('armed');
       button.replaceChildren(h('span', null, question));
       if (label) button.setAttribute('aria-label', question);
       timer = setTimeout(disarm, 4000);
+    };
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (!armedAt) { button.arm(); return; }
+      if (Date.now() - armedAt < 350) return;
+      disarm();
+      act();
     });
     button.addEventListener('blur', disarm);
     return button;
@@ -283,6 +283,7 @@
     const { code, detail } = row.outcome || {};
     const app = row.app_label || row.app;
     if (code === 'verified') return app ? t('typed_in', { app }) : t('typed');
+    if (code === 'delivered') return app ? t('delivered_to', { app }) : t('delivered');
     if (code === 'sent') return app ? t('sent_to', { app }) : t('sent');
     if (code === 'held') return t(`held_${detail}`);
     return app || '';
