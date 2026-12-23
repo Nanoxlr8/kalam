@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
-use windows::Win32::UI::Controls::{EM_REPLACESEL, EM_SETSEL};
+use windows::Win32::UI::Controls::{EM_EMPTYUNDOBUFFER, EM_REPLACESEL, EM_SETSEL};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_C, VK_DELETE, VK_F2, VK_Z};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -610,6 +610,10 @@ impl Worker {
         let units: Vec<u16> = rules::with_crlf(text).encode_utf16().chain([0]).collect();
         let left = job.until.saturating_duration_since(Instant::now()).min(ms(800));
         self.may_go_on(job.id)?;
+        if !rules::is_rich_edit(class) {
+            // It remembers one step and adds neighbouring texts to it: Ctrl+Z would also take back what stood there before.
+            win32::ask(control, EM_EMPTYUNDOBUFFER, 0, 0, PING);
+        }
         // 1 = it can be undone.
         let taken = win32::ask(control, EM_REPLACESEL, 1, units.as_ptr() as isize, left).is_some();
         let at = Instant::now();

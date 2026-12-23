@@ -13,16 +13,36 @@
 //! Retry, offline queue:                  let reply = local.transcribe(id, opts, pcm);
 //! ```
 //! Phrases are decoded at pauses while the user is still talking, so at key-up usually only the last one is left.
+mod helper;
+mod install;
+mod mel;
+mod model;
+mod onnx;
+mod os;
+mod process;
+mod repair;
+mod segment;
+mod supervisor;
+#[cfg(test)]
+mod tune;
+mod wire;
+
 use crate::LocalModelState;
 use kalam_core::{Frame, JobId};
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
+use std::time::Duration;
+use supervisor::{Command, Shared, Supervisor};
 use tokio::sync::oneshot;
+
+/// Entry point of the helper process. Returns the exit code.
+pub use helper::run as helper_main;
 
 /// What to tell the model about a job.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalOptions {
-    /// The user's main language. Only used for phrases too short to recognise the language from.
+    /// The user's main language.
     pub lang: LocalLang,
 }
 
@@ -35,6 +55,7 @@ impl Default for LocalOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LocalLang {
+    /// The model finds out by itself, because English phrases are common; what it cannot place is tried again as Arabic.
     #[default]
     Arabic,
     /// Always let the model decide.
@@ -122,7 +143,7 @@ pub struct LocalConfig {
     /// Program and arguments of the helper. None = this very exe with `--local-engine`.
     pub helper: Option<(PathBuf, Vec<String>)>,
     /// How long the helper may sit unused before it is killed.
-    pub idle: std::time::Duration,
+    pub idle: Duration,
 }
 
 impl LocalConfig {
@@ -131,7 +152,103 @@ impl LocalConfig {
             dir: dir.into(),
             downloads_https: downloads_https.into(),
             helper: None,
-            idle: std::time::Duration::from_secs(120),
+            idle: Duration::from_secs(120),
         }
+    }
+
+    fn helper_program(&self) -> std::io::Result<(PathBuf, Vec<String>)> {
+        match &self.helper {
+            Some(program) => Ok(program.clone()),
+            None => Ok((std::env::current_exe()?, vec!["--local-engine".into()])),
+        }
+    }
+}
+
+/// The real engine. Cheap to clone; when the last clone is dropped it shuts down.
+#[derive(Clone)]
+pub struct LocalHandle {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    shared: Arc<Shared>,
+    commands: Sender<Command>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Shutdown);
+    }
+}
+
+impl LocalHandle {
+    /// Starts nothing but one sleeping thread. `on_state` is called on that thread whenever `state()` changed.
+    pub fn new(config: LocalConfig, on_state: impl Fn(LocalModelState) + Send + Sync + 'static) -> LocalHandle {
+        let shared = Arc::new(Shared::new(install::state(&config.dir), Box::new(on_state)));
+        let (commands, inbox) = channel();
+        let supervisor = Supervisor::new(config, shared.clone(), commands.clone());
+        let started = std::thread::Builder::new()
+            .name("kalam-local".into())
+            .stack_size(256 * 1024)
+            .spawn(move || supervisor.run(&inbox));
+        if let Err(e) = started {
+            shared.set(LocalModelState::Failed { message: format!("Windows refused to start a thread: {e}") });
+        }
+        LocalHandle { inner: Arc::new(Inner { shared, commands }) }
+    }
+
+    /// If the thread is gone, the command is dropped, and with it the sender of any reply.
+    fn send(&self, command: Command) {
+        let _ = self.inner.commands.send(command);
+    }
+}
+
+impl LocalEngine for LocalHandle {
+    fn available(&self) -> bool {
+        self.inner.shared.available()
+    }
+
+    fn state(&self) -> LocalModelState {
+        self.inner.shared.state()
+    }
+
+    fn warm(&self) {
+        self.send(Command::Warm);
+    }
+
+    fn begin(&self, id: JobId, options: LocalOptions, on_partial: Option<OnPartial>) {
+        self.send(Command::Begin { id, options, on_partial });
+    }
+
+    fn push(&self, id: JobId, frame: Frame) {
+        self.send(Command::Push { id, frame });
+    }
+
+    fn finish(&self, id: JobId) -> LocalReply {
+        let (answer, reply) = oneshot::channel();
+        self.send(Command::Finish { id, answer });
+        reply
+    }
+
+    fn cancel(&self, id: JobId) {
+        self.send(Command::Cancel { id });
+    }
+
+    fn transcribe(&self, id: JobId, options: LocalOptions, pcm: Arc<Vec<i16>>) -> LocalReply {
+        let (answer, reply) = oneshot::channel();
+        self.send(Command::Clip { id, options, pcm, answer });
+        reply
+    }
+
+    fn download(&self) {
+        self.send(Command::Download);
+    }
+
+    fn remove(&self) {
+        self.send(Command::Remove);
+    }
+
+    fn shutdown(&self) {
+        self.send(Command::Shutdown);
     }
 }

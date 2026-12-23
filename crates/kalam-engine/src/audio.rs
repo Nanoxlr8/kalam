@@ -181,7 +181,9 @@ mod tests {
 
     #[test]
     fn speech_without_a_pause_is_cut_at_the_limit() {
-        let pcm = tone(50.0, 6000.0);
+        // Only the 40 ms between words.
+        let mut pcm = tone(50.0, 6000.0);
+        pcm.chunks_mut(6_400).for_each(|word| word[..640].fill(0));
         let cuts = pieces(&pcm, Duration::from_secs(15), Duration::from_secs(20));
         assert_eq!(cuts, vec![0..320_000, 320_000..640_000, 640_000..800_000]);
         assert_eq!(pieces(&[], Duration::from_secs(15), Duration::from_secs(20)), vec![0..0]);
