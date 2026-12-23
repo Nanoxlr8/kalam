@@ -1,5 +1,5 @@
 //! API keys, encrypted by the operating system. They never appear in a log, in the settings file or on the page.
-use super::files::write_atomic;
+use super::files::{read, write_atomic};
 use super::{Error, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -21,12 +21,12 @@ pub struct KeyState {
 }
 
 /// Services that need a key, always listed for the page.
-pub const KEYED_ENGINES: [&str; 2] = ["gemini", "groq"];
+pub const PROVIDERS: [&str; 3] = ["gemini", "elevenlabs", "groq"];
 
 pub struct SecretStore {
     path: PathBuf,
     protector: Box<dyn Protector>,
-    /// As stored in the file, one encrypted blob per engine.
+    /// As stored in the file, one encrypted blob per provider.
     sealed: BTreeMap<String, Vec<u8>>,
     plain: BTreeMap<String, String>,
 }
@@ -35,46 +35,54 @@ impl SecretStore {
     /// Never fails: an unreadable file means the keys have to be entered again.
     pub fn open(path: &Path, protector: Box<dyn Protector>) -> SecretStore {
         let sealed: BTreeMap<String, Vec<u8>> =
-            std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+            read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         let plain = sealed
             .iter()
-            .filter_map(|(engine, blob)| {
+            .filter_map(|(provider, blob)| {
                 let key = String::from_utf8(protector.unprotect(blob).ok()?).ok()?;
-                Some((engine.clone(), key))
+                Some((provider.clone(), key))
             })
             .collect();
         SecretStore { path: path.to_path_buf(), protector, sealed, plain }
     }
 
-    pub fn get(&self, engine: &str) -> Option<&str> {
-        self.plain.get(engine).map(String::as_str)
+    pub fn get(&self, provider: &str) -> Option<&str> {
+        self.plain.get(provider).map(String::as_str)
+    }
+
+    /// All keys by provider, for `kalam_engine::Keys`.
+    pub fn all(&self) -> BTreeMap<String, String> {
+        self.plain.clone()
     }
 
     /// Accepts a key as people paste it (spaces, quotes, invisible marks around it). It is usable at once,
     /// even when writing it to disk fails.
-    pub fn save(&mut self, engine: &str, key: &str) -> Result<()> {
+    pub fn save(&mut self, provider: &str, key: &str) -> Result<()> {
+        if !PROVIDERS.contains(&provider) {
+            return Err(Error::Invalid(format!("unknown provider \"{provider}\"")));
+        }
         let key = tidy(key)?;
-        self.plain.insert(engine.to_string(), key.clone());
+        self.plain.insert(provider.to_string(), key.clone());
         let blob = self.protector.protect(key.as_bytes())?;
-        self.sealed.insert(engine.to_string(), blob);
+        self.sealed.insert(provider.to_string(), blob);
         self.write()
     }
 
-    pub fn remove(&mut self, engine: &str) -> Result<()> {
-        self.plain.remove(engine);
-        self.sealed.remove(engine);
+    pub fn remove(&mut self, provider: &str) -> Result<()> {
+        self.plain.remove(provider);
+        self.sealed.remove(provider);
         self.write()
     }
 
     /// The last four characters, enough to recognise a key and useless to anyone else.
-    pub fn hint(&self, engine: &str) -> String {
-        self.get(engine).map(hint_of).unwrap_or_default()
+    pub fn hint(&self, provider: &str) -> String {
+        self.get(provider).map(hint_of).unwrap_or_default()
     }
 
     /// The `keys` object of the page.
     pub fn states(&self) -> BTreeMap<String, KeyState> {
-        let state = |engine: &str| KeyState { saved: self.get(engine).is_some(), hint: self.hint(engine) };
-        KEYED_ENGINES.iter().map(|engine| (engine.to_string(), state(engine))).collect()
+        let state = |provider: &str| KeyState { saved: self.get(provider).is_some(), hint: self.hint(provider) };
+        PROVIDERS.iter().map(|provider| (provider.to_string(), state(provider))).collect()
     }
 
     fn write(&self) -> Result<()> {
@@ -85,7 +93,7 @@ impl SecretStore {
 
 impl fmt::Debug for SecretStore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SecretStore").field("engines", &self.plain.keys().collect::<Vec<_>>()).finish_non_exhaustive()
+        f.debug_struct("SecretStore").field("providers", &self.plain.keys().collect::<Vec<_>>()).finish_non_exhaustive()
     }
 }
 
@@ -127,6 +135,19 @@ mod tests {
         assert_eq!(store.get("gemini"), Some(KEY));
         assert_eq!(store.get("groq"), Some("gsk_fake_fake_fake"));
         assert_eq!(store.get("other"), None);
+        let expected = [("gemini", KEY), ("groq", "gsk_fake_fake_fake")].map(|(k, v)| (k.to_string(), v.to_string()));
+        assert_eq!(store.all(), expected.into());
+    }
+
+    #[test]
+    fn only_known_providers_can_have_a_key() {
+        let dir = TempDir::new();
+        let mut store = SecretStore::open(&dir.join("keys.bin"), FakeProtector::boxed());
+        for name in ["", "Gemini", "openai", "../x"] {
+            assert!(matches!(store.save(name, KEY), Err(Error::Invalid(_))), "{name}");
+        }
+        store.save("elevenlabs", KEY).unwrap();
+        assert!(store.states()["elevenlabs"].saved);
     }
 
     #[test]
@@ -135,7 +156,8 @@ mod tests {
         let mut store = SecretStore::open(&dir.join("keys.bin"), FakeProtector::boxed());
         store.save("gemini", KEY).unwrap();
         let json = serde_json::to_string(&store.states()).unwrap();
-        assert_eq!(json, r#"{"gemini":{"saved":true,"hint":"…x9Qk"},"groq":{"saved":false,"hint":""}}"#);
+        let none = r#"{"saved":false,"hint":""}"#;
+        assert_eq!(json, format!(r#"{{"elevenlabs":{none},"gemini":{{"saved":true,"hint":"…x9Qk"}},"groq":{none}}}"#));
         store.save("groq", "short").unwrap();
         assert_eq!(store.hint("groq"), "…");
     }

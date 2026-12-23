@@ -54,6 +54,8 @@ pub const MODELS: &[ModelInfo] = &[
     ModelInfo { model: "gemini-3.5-flash-lite", limits: limits(15, 500, 250_000), price: tokens(0.30, 0.30, 2.50), current: true },
     ModelInfo { model: "gemini-3.1-flash-lite", limits: limits(15, 500, 250_000), price: tokens(0.50, 0.25, 1.50), current: true },
     ModelInfo { model: "whisper-large-v3-turbo", limits: GROQ, price: hourly(0.04), current: true },
+    // ElevenLabs gives hours a month instead of requests a day.
+    ModelInfo { model: "scribe_v3", limits: Limits { rpm: None, rpd: None, tpm: None }, price: hourly(0.20), current: true },
     ModelInfo { model: "whisper-large-v3", limits: GROQ, price: hourly(0.111), current: true },
     ModelInfo { model: "gemini-flash-lite-latest", limits: limits(15, 500, 250_000), price: tokens(0.30, 0.30, 2.50), current: false },
     ModelInfo { model: "gemini-3.8-flash", limits: limits(10, 20, 250_000), price: tokens(0.75, 0.75, 3.75), current: false },
@@ -84,6 +86,7 @@ mod tests {
         assert!((minute("gemini-transcribe-live-1") - 0.0064).abs() < 1e-4);
         assert!((minute("gemini-transcribe-1") - 0.0032).abs() < 1e-4);
         assert!((minute("whisper-large-v3-turbo") - 0.04 / 60.0).abs() < 1e-6);
+        assert!((minute("scribe_v3") - 0.20 / 60.0).abs() < 1e-6);
         assert!(info("unknown").is_none());
     }
 }
