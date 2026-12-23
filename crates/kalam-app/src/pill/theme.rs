@@ -19,8 +19,10 @@ pub struct Color(pub [f32; 4]);
 
 impl Color {
     const fn hex(rgb: u32) -> Color {
-        let part = |shift: u32| ((rgb >> shift) & 0xFF) as f32 / 255.0;
-        Color([part(16), part(8), part(0), 1.0])
+        const fn part(value: u32) -> f32 {
+            (value & 0xFF) as f32 / 255.0
+        }
+        Color([part(rgb >> 16), part(rgb >> 8), part(rgb), 1.0])
     }
 
     /// As opaque as `alpha` says, whatever it was.

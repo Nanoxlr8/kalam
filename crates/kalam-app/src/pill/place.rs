@@ -34,6 +34,10 @@ impl Rect {
         self.left <= inner.left && self.top <= inner.top && self.right >= inner.right && self.bottom >= inner.bottom
     }
 
+    pub fn holds(&self, x: i32, y: i32) -> bool {
+        x >= self.left && x < self.right && y >= self.top && y < self.bottom
+    }
+
     fn touches(&self, other: &Rect) -> bool {
         self.left < other.right && other.left < self.right && self.top < other.bottom && other.top < self.bottom
     }
@@ -84,17 +88,18 @@ impl Screen {
         self.spot_around(x, y)
     }
 
-    /// The spot for a resting pill whose middle is at this pixel, moved inside the screen.
+    /// The spot for a resting pill whose middle is at this pixel, moved inside the screen. It opens towards the larger half.
     pub fn spot_around(&self, x: i32, y: i32) -> Spot {
+        let upper_half = y < self.work.top + self.work.height() / 2;
+        self.spot_growing(x, y, if upper_half { Grow::Down } else { Grow::Up })
+    }
+
+    pub fn spot_growing(&self, x: i32, y: i32, grow: Grow) -> Spot {
         let half = self.px(REST_HEIGHT / 2.0);
         let (edge, side) = (self.px(EDGE) + half, self.px(EDGE) + self.px(22.0));
         let x = clamp(x, self.work.left + side, self.work.right - side);
         let y = clamp(y, self.work.top + edge, self.work.bottom - edge);
-        if y < self.work.top + self.work.height() / 2 {
-            Spot { x, y: y - half, grow: Grow::Down }
-        } else {
-            Spot { x, y: y + half, grow: Grow::Up }
-        }
+        Spot { x, y: if grow == Grow::Up { y + half } else { y - half }, grow }
     }
 
     /// Middle of the resting pill at this spot.
