@@ -54,6 +54,7 @@ fn run() -> Result<(), String> {
     }
     let up = Instant::now();
     engine.finish(1, common::voiced_secs(&pcm));
+    let mut failure = None;
     loop {
         let (at, event) = events.recv_timeout(Duration::from_secs(40)).map_err(|e| e.to_string())?;
         let clock = if at < up { format!("{:6.2} s", (at.max(start) - start).as_secs_f32()) } else { format!("+{:4} ms", (at - up).as_millis()) };
@@ -70,7 +71,15 @@ fn run() -> Result<(), String> {
                 println!("  literal: {}", result.literal.unwrap_or_default());
                 return Ok(());
             }
-            EngineEvent::Failed { reason, .. } => return Err(format!("{clock}  failed: {reason:?}")),
+            EngineEvent::Failed { reason, .. } => failure = Some(format!("{clock}  failed: {reason:?}")),
+            // Comes after every dictation and knows what the services really said.
+            EngineEvent::Health(rows) => {
+                if let Some(mut why) = failure.take() {
+                    let errors = rows.iter().filter_map(|r| Some((&r.engine, r.last_error.as_ref()?)));
+                    errors.for_each(|(engine, error)| why += &format!("\n  {engine}: {error}"));
+                    return Err(why);
+                }
+            }
             _ => {}
         }
     }
