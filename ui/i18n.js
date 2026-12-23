@@ -160,7 +160,7 @@ window.KalamStrings = {
     pill: 'The pill on screen', pill_when: 'Show it', pill_when_note: 'The small floating bar that shows Kalam is listening.', pill_always: 'Always', pill_while: 'While dictating',
     pill_place: 'Place', pill_place_note: 'Drag the pill anywhere. It never steals focus from your work.', pill_reset: 'Back to its first place',
     sounds: 'Sounds', sounds_note: 'A soft tone when listening starts and ends.',
-    startup: 'Startup', autostart: 'Start with Windows', autostart_note: 'Starts quietly, with only the pill.', autostart_blocked: 'Windows is blocking this. Turn Kalam on in Task Manager, under Startup apps.',
+    startup: 'Startup', autostart: 'Start with Windows and keep running', autostart_note: 'Starts quietly, and comes back by itself if anything but Quit closes it.', autostart_blocked: 'Windows is blocking this. Turn Kalam on in Task Manager, under Startup apps.',
 
     export: 'Save a copy of my settings', export_note: 'Snippets, dictionary, app rules and settings in one file. Keys are not included.', export_button: 'Export', exported: 'File saved',
     import: 'Bring settings from a file', import_note: 'Replaces the ones you have now.', import_button: 'Import', imported: 'Settings imported',
@@ -338,7 +338,7 @@ window.KalamStrings = {
     pill: 'الشريط الصغير على الشاشة', pill_when: 'يظهر', pill_when_note: 'الشريط الصغير اللي بيوريك إن كلام سامعك.', pill_always: 'دايمًا', pill_while: 'وقت الإملاء بس',
     pill_place: 'مكانه', pill_place_note: 'اسحبه في أي مكان. عمره ما بيقطع عليك شغلك.', pill_reset: 'رجّعه مكانه الأول',
     sounds: 'الأصوات', sounds_note: 'نغمة خفيفة مع بداية التسجيل ونهايته.',
-    startup: 'بداية التشغيل', autostart: 'يفتح مع ويندوز', autostart_note: 'بيفتح في هدوء، الشريط الصغير بس.', autostart_blocked: 'ويندوز مانع ده. شغّل كلام من Task Manager، من صفحة Startup apps.',
+    startup: 'بداية التشغيل', autostart: 'يفتح مع ويندوز ويفضل شغال', autostart_note: 'بيفتح في هدوء، ولو اتقفل من غير ما تختار «خروج» بيرجع لوحده.', autostart_blocked: 'ويندوز مانع ده. شغّل كلام من Task Manager، من صفحة Startup apps.',
 
     export: 'احفظ نسخة من إعداداتي', export_note: 'الاختصارات والقاموس وقواعد البرامج والإعدادات في ملف واحد. المفاتيح مش معاهم.', export_button: 'تصدير', exported: 'الملف اتحفظ',
     import: 'هات الإعدادات من ملف', import_note: 'بتيجي مكان اللي عندك دلوقتي.', import_button: 'استيراد', imported: 'الإعدادات وصلت',
