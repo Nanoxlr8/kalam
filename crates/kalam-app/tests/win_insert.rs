@@ -200,16 +200,6 @@ mod gui {
     fn the_text_follows_the_field_not_the_focus() {
         let Some(_desktop) = desktop() else { return };
         let (first, second, kalam) = (Helper::target(), Helper::target(), Kalam::new());
-        {
-            second.focus(EDIT);
-            let state = |vk: i32| unsafe { GetAsyncKeyState(vk) };
-            state(0x51);
-            user_presses(&[(VIRTUAL_KEY(0x51), false), (VIRTUAL_KEY(0x51), true)]);
-            println!("DIAG at once {:x} {:x}", state(0x51), state(0x51));
-            user_presses(&[(VIRTUAL_KEY(0x51), false), (VIRTUAL_KEY(0x51), true)]);
-            std::thread::sleep(ms(100));
-            println!("DIAG later {:x}", state(0x51));
-        }
         for which in [EDIT, DRAWN] {
             first.clear();
             second.clear();
@@ -231,6 +221,7 @@ mod gui {
             to_front(first.window);
             first.focus(which);
             let place = kalam.talk();
+            assert_eq!(place.target.hwnd, first.window, "the visit is over; nobody pulls the user back");
             to_front(second.window);
             second.focus(EDIT);
             user_types("abc");
@@ -612,13 +603,18 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
         println!("busy page: {:?} after {:.0} ms", done.outcome, done.ms);
         expect_clipboard("mine");
 
-        for (field, reason) in [("password", HoldReason::Password), ("readonly", HoldReason::ReadOnly), ("button", HoldReason::NoTextField), ("nothing", HoldReason::NoTextField)] {
+        for (field, reason) in [("password", HoldReason::Password), ("readonly", HoldReason::ReadOnly), ("button", HoldReason::NoTextField)]
+        {
             edge.open(field);
             let place = kalam.talk();
             println!("{field}: {:?}", place.field);
             let done = kalam.put(&place, "x");
             assert_eq!(done.outcome, InsertOutcome::Held(reason), "{field}: {:?}", place.field);
         }
+        // A page without a text box looks like one that draws its own (Google Docs), so it is tried, but never called a success.
+        edge.open("nothing");
+        let done = kalam.dictate("x");
+        assert!(matches!(done.outcome, InsertOutcome::Sent | InsertOutcome::Held(HoldReason::NoTextField)), "{done:?}");
     }
 
     #[test]
