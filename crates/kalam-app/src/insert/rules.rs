@@ -312,7 +312,7 @@ pub enum Proof {
 
 /// `(stage, reader)` of every read that was answered with the text.
 pub fn proof(served: &[(Stage, Reader)]) -> Proof {
-    if served.iter().any(|read| *read == (Stage::Armed, Reader::Target)) {
+    if served.contains(&(Stage::Armed, Reader::Target)) {
         Proof::Target
     } else if served.is_empty() {
         Proof::Nobody

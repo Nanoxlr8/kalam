@@ -94,6 +94,15 @@ fn recall(id: &[i32]) -> Option<IUIAutomationElement> {
 
 // ------------------------------------------------------------------ the questions
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selecting {
+    Done,
+    /// Something else stands before the caret.
+    NotThere,
+    /// The field does not show its text, or does not let others select in it.
+    Impossible,
+}
+
 /// Lives on the worker thread.
 pub struct Session {
     automation: IUIAutomation,
@@ -249,9 +258,12 @@ impl Session {
         recall(id).is_some_and(|element| unsafe { element.CurrentIsOffscreen() }.is_ok_and(|hidden| !hidden.as_bool()))
     }
 
-    /// Selects `old`, which must stand right before the caret of the field `id`. None: the field does not show its text.
-    /// Some(false): it is not there or cannot be selected, and the caret is where it was.
-    pub fn select_before_caret(&self, id: &[i32], old: &str) -> Option<bool> {
+    /// Selects `old`, which must stand right before the caret of the field `id`. Unless it is done, the caret stays put.
+    pub fn select_before_caret(&self, id: &[i32], old: &str) -> Selecting {
+        self.try_select(id, old).unwrap_or(Selecting::Impossible)
+    }
+
+    fn try_select(&self, id: &[i32], old: &str) -> Option<Selecting> {
         let element = self.focused_as(id)?;
         let caret = selection(&element)?;
         let old = field::tidy(old);
@@ -272,19 +284,20 @@ impl Session {
                 }
                 found = field::tidy(&text(range.GetText(-1)));
             }
-            if !same(&found, &old) || range.Select().is_err() {
-                return Some(false);
+            if !same(&found, &old) {
+                return Some(Selecting::NotThere);
             }
+            range.Select().ok()?;
             // Browsers carry it out in the page, a moment later.
             for _ in 0..12 {
                 if selection(&element).is_some_and(|now| same(&field::tidy(&text(now.GetText(clamp(MAX_SELECTION)))), &old)) {
-                    return Some(true);
+                    return Some(Selecting::Done);
                 }
                 std::thread::sleep(Duration::from_millis(15));
             }
             let _ = caret.Select();
         }
-        Some(false)
+        None
     }
 }
 
