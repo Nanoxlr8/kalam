@@ -146,7 +146,7 @@ impl Sheet<'_> {
 
     fn say(&mut self, content: &str, style: Style, fit: Fit) -> Result<Text> {
         let rtl = self.rtl();
-        self.canvas.text(content, style, rtl, fit)
+        self.canvas.text(content, style, rtl, fit)?.shrink()
     }
 
     /// Names of apps and microphones come in any language.

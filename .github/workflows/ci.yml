@@ -49,6 +49,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
+      - name: Nothing of the end-to-end test is in it
+        shell: pwsh
+        run: |
+          $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\target\release\Kalam.exe"))
+          if (-not $bytes.Contains("KALAM_HOME") -or $bytes.Contains("KALAM_RIG")) { throw "this is not a clean build" }
       - name: Build the installer
         shell: pwsh
         run: |

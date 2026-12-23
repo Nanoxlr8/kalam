@@ -220,7 +220,7 @@ impl Drop for Helper {
     }
 }
 
-fn find_window(class: PCWSTR, pid: u32) -> Option<isize> {
+pub fn find_window(class: PCWSTR, pid: u32) -> Option<isize> {
     let mut after = None;
     loop {
         let window = unsafe { FindWindowExW(None, after, class, None) }.ok()?;
@@ -537,7 +537,7 @@ pub fn helper_main() {
     let Ok(role) = std::env::var("KALAM_HELPER") else { return };
     // Never outlives a test run.
     std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(180));
+        std::thread::sleep(Duration::from_secs(900));
         std::process::exit(0);
     });
     if role == "normal user" {

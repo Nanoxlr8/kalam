@@ -349,7 +349,11 @@ impl Scene {
         canvas.set_origin(pill.left - window.left, pill.top - window.top);
         canvas.fill(body, radius, palette.surface);
 
-        canvas.clip(body);
+        // At rest nothing reaches the corners.
+        let changes_size = self.leaving.is_some() || self.size.iter().any(Spring::is_moving);
+        if changes_size {
+            canvas.clip_round(body, radius)?;
+        }
         let shown = self.shown.value();
         if let Some(leaving) = &self.leaving {
             let frame = self.screen.frame(self.spot, self.px(leaving.width), self.px(leaving.height));
@@ -366,7 +370,9 @@ impl Scene {
 
         canvas.set_origin(0, 0);
         self.draw_wave(canvas, palette, window, full);
-        canvas.unclip();
+        if changes_size {
+            canvas.unclip_round();
+        }
 
         canvas.set_alpha(1.0);
         canvas.set_origin(pill.left - window.left, pill.top - window.top);
