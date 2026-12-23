@@ -17,6 +17,8 @@ struct Track {
     /// Last status written to the row. `Pending` without an error means it is running.
     status: Option<RowStatus>,
     running: bool,
+    /// Asked for on the history page and not sent yet; without a network it may wait for ever.
+    queued: bool,
     has_text: bool,
     outcome: Option<InsertOutcome>,
     /// The engine was asked for a text, and gave one.
@@ -36,7 +38,7 @@ struct World {
     jobs: BTreeMap<JobId, Track>,
     /// The recording that is running, or whose tail is.
     capture: Option<JobId>,
-    insert: Option<(JobId, u64)>,
+    insert: Option<(JobId, Now)>,
     last_insert_in_order: JobId,
     pill: Option<PillModel>,
     esc: bool,
@@ -139,7 +141,13 @@ impl World {
     }
 
     fn user_does_something(&mut self) -> Check {
-        let key = self.pick(&[HotkeyId::Dictate, HotkeyId::Dictate, HotkeyId::Dictate, HotkeyId::EditSelection, HotkeyId::PasteLast]);
+        let key = self.pick(&[
+            HotkeyId::Dictate,
+            HotkeyId::Dictate,
+            HotkeyId::Dictate,
+            HotkeyId::EditSelection,
+            HotkeyId::PasteLast,
+        ]);
         // Key events are stamped when they happen and may be handled later.
         let at = self.now.saturating_sub([0, 0, 0, 400][self.rng.below(3)]);
         let input = match self.rng.below(99) {
@@ -229,7 +237,13 @@ impl World {
         let elevated = self.chance(5);
         let kind = self.pick(&[AppKind::Chat, AppKind::Chat, AppKind::Own]);
         let target = Target { hwnd, elevated, kind, label: "App".into(), exe: "app.exe".into(), ..Target::default() };
-        let states = [FieldState::Unknown, FieldState::Editable, FieldState::Editable, FieldState::NotText, FieldState::Password];
+        let states = [
+            FieldState::Unknown,
+            FieldState::Editable,
+            FieldState::Editable,
+            FieldState::NotText,
+            FieldState::Password,
+        ];
         let state = self.pick(&states);
         let selection = self.pick(&[None, Some("النص القديم"), Some("النص القديم")]).map(String::from);
         let field = Field { state, selection, before: Some("قبل ".into()), ..Field::default() };
@@ -296,7 +310,10 @@ impl World {
                     track.answered = true;
                 }
             }
-            Input::RetryRow { id, .. } => self.jobs.entry(*id).or_default().again = true,
+            Input::RetryRow { id, .. } => {
+                let track = self.jobs.entry(*id).or_default();
+                track.queued |= !track.running;
+            }
             _ => {}
         }
     }
@@ -304,10 +321,12 @@ impl World {
     fn carry_out(&mut self, effect: Effect) -> Check {
         match effect {
             Effect::ReadContext { id } => {
-                ensure!(!self.jobs.contains_key(&id), "id {id} used twice");
-                self.jobs.insert(id, Track::default());
                 let context = self.context(id);
                 self.later(700, context);
+            }
+            Effect::PrepareInsert { id } => {
+                ensure!(!self.jobs.contains_key(&id), "id {id} used twice");
+                self.jobs.insert(id, Track::default());
             }
             Effect::EngineBegin { id, .. } => {
                 let track = self.known(id)?;
@@ -355,15 +374,21 @@ impl World {
                 self.engine_answers(id);
             }
             Effect::EngineRetry { id, .. } => {
-                self.known(id)?.asked = true;
+                let track = self.known(id)?;
+                track.again |= !track.running;
+                (track.asked, track.running, track.queued) = (true, true, false);
                 self.seen.insert("retry");
                 self.engine_answers(id);
             }
             Effect::EngineCancel { id } | Effect::EngineContext { id, .. } => {
                 self.known(id)?;
             }
-            Effect::Insert { id, text, .. } => {
+            Effect::Insert { id, text, target, field, method, .. } => {
                 ensure!(!text.trim().is_empty(), "{id}: nothing to type");
+                ensure!(method != InsertMethod::CopyOnly, "{id}: copy only is not a way to type");
+                let forbidden =
+                    matches!(field.state, FieldState::Password | FieldState::ReadOnly | FieldState::NotText);
+                ensure!(!target.elevated && !forbidden, "{id} is typed into {:?}", field.state);
                 self.typing_starts(id)?;
                 self.check_order(id)?;
             }
@@ -400,10 +425,10 @@ impl World {
 
     fn typing_starts(&mut self, id: JobId) -> Check {
         if let Some((busy, since)) = self.insert {
-            ensure!(self.now >= since + 5000, "{id} is typed while {busy} still is");
+            ensure!(self.brain.now >= since + Duration::from_secs(5), "{id} is typed while {busy} still is");
             self.seen.insert("overdue insert");
         }
-        self.insert = Some((id, self.now));
+        self.insert = Some((id, self.brain.now));
         self.insert_answers(id);
         Ok(())
     }
@@ -425,14 +450,12 @@ impl World {
         let Some(status) = row.status else { return Ok(()) };
         let starts = status == RowStatus::Pending && row.error.is_none();
         if starts {
-            ensure!(!track.running, "{id} started while it is running");
-            track.again |= track.status.is_some();
+            ensure!(!track.running || track.queued, "{id} started while it is running");
+            track.again |= track.status.is_some() || !track.begun;
         } else if !track.running {
             // Only an answer that came late, or the user, may still change a row that is closed.
-            let allowed = matches!(
-                (track.status, status),
-                (_, RowStatus::Ok) | (Some(RowStatus::Ok), RowStatus::Cancelled)
-            );
+            let allowed =
+                matches!((track.status, status), (_, RowStatus::Ok) | (Some(RowStatus::Ok), RowStatus::Cancelled));
             ensure!(allowed && track.status != Some(status), "{id}: a second end, {:?} -> {status:?}", track.status);
             track.again |= status == RowStatus::Ok;
         }
@@ -455,8 +478,10 @@ impl World {
         let recording = matches!(pill.phase, PillPhase::Arming | PillPhase::Listening);
         ensure!(self.esc == recording, "Esc grabbed: {}, but the pill says {:?}", self.esc, pill.phase);
         ensure!(self.ticking || pill.phase == PillPhase::Idle, "stuck in {:?} with no deadline", pill.phase);
-        ensure!(self.ticking || self.jobs.values().all(|t| !t.running), "a dictation runs without a deadline");
-        ensure!(!self.ticking || pill.phase != PillPhase::Idle || pill.queued > 0, "the clock runs for nothing");
+        let unattended = self.jobs.values().any(|track| track.running && !track.queued);
+        ensure!(self.ticking || !unattended, "a dictation runs without a deadline");
+        let busy = pill.phase != PillPhase::Idle || pill.queued > 0 || self.brain.typing.is_some();
+        ensure!(!self.ticking || busy, "the clock runs for nothing");
         if pill.phase == PillPhase::Held {
             ensure!(!pill.preview.is_empty() && pill.buttons.contains(&PillButton::InsertHere), "held, but not usable");
             self.seen.insert("held");
@@ -473,15 +498,20 @@ impl World {
         let patiently = self.chance(2);
         for _ in 0..100_000 {
             let Some(due) = self.brain.next_deadline() else { break };
-            let due = due.as_micros().div_ceil(1000) as u64;
+            let due = due.as_nanos().div_ceil(1_000_000) as u64;
             self.now = if patiently { self.now + 100 } else { due.max(self.now) };
             self.step(self.now, Input::Tick)?;
             self.waiting.clear();
         }
         ensure!(!self.ticking && !self.esc, "never came to rest");
         for (id, track) in &self.jobs {
-            ensure!(!track.running, "{id} never ended");
-            ensure!(track.status.is_some() == (track.begun || track.again), "{id}: begun {}, but {:?}", track.begun, track.status);
+            ensure!(!track.running || (track.queued && !self.brain.resend), "{id} never ended");
+            ensure!(
+                track.status.is_some() == (track.begun || track.again),
+                "{id}: begun {}, but {:?}",
+                track.begun,
+                track.status
+            );
             ensure!(!track.answered || track.has_text, "{id}: its text got lost");
             let must_say_where = track.status == Some(RowStatus::Ok) && !track.again;
             ensure!(!must_say_where || track.outcome.is_some(), "{id}: nobody knows what became of its text");
@@ -510,7 +540,8 @@ fn no_order_of_events_breaks_the_promises() {
     let start = Instant::now();
     let share = sequences / THREADS;
     let seen = std::thread::scope(|scope| {
-        let parts: Vec<_> = (0..THREADS).map(|t| scope.spawn(move || check(t * share + 1..(t + 1) * share + 1))).collect();
+        let parts: Vec<_> =
+            (0..THREADS).map(|t| scope.spawn(move || check(t * share + 1..(t + 1) * share + 1))).collect();
         let mut seen = BTreeSet::new();
         for part in parts {
             match part.join() {
@@ -522,7 +553,18 @@ fn no_order_of_events_breaks_the_promises() {
     });
     println!("{sequences} sequences of {STEPS} events in {:?}, reached {seen:?}", start.elapsed());
     let everything = [
-        "abort", "cancelled", "copy", "empty", "failed", "held", "ok", "overdue insert", "parked", "retry", "started", "swap",
+        "abort",
+        "cancelled",
+        "copy",
+        "empty",
+        "failed",
+        "held",
+        "ok",
+        "overdue insert",
+        "parked",
+        "retry",
+        "started",
+        "swap",
         "typed",
     ];
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), everything, "the check must really visit all of it");

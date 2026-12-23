@@ -34,3 +34,8 @@ pub fn build_prompt(kind: JobKind, settings: &Settings, target: Option<&Target>)
     let _ = (kind, settings, target);
     String::new()
 }
+
+/// Words as a person would count them.
+pub fn words(text: &str) -> u32 {
+    text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count() as u32
+}

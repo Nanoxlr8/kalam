@@ -28,7 +28,9 @@ fn chat() -> Target {
         hwnd: 11,
         focus_hwnd: 12,
         pid: 1,
+        focus_pid: 1,
         thread_id: 2,
+        focus_class: "Chrome_RenderWidgetHostHWND".into(),
         exe: "whatsapp.exe".into(),
         label: "WhatsApp".into(),
         title: "Ahmed".into(),
@@ -161,10 +163,28 @@ impl Rig {
 
     fn newest(&self) -> JobId {
         let ids = self.all.iter().filter_map(|e| match e {
-            Effect::ReadContext { id } => Some(*id),
+            Effect::PrepareInsert { id } => Some(*id),
             _ => None,
         });
         ids.last().expect("a dictation was started")
+    }
+
+    /// Answers the look that the last step asked for.
+    fn see(&mut self, target: Target, field: Field) -> &mut Self {
+        let asked = self.last.iter().find_map(|e| match e {
+            Effect::ReadContext { id } => Some(*id),
+            _ => None,
+        });
+        let id = asked.expect("nobody looked at the screen");
+        self.wait(20).input(Input::ContextReady { id, target, field })
+    }
+
+    /// The text sent to be typed in the last step, and into which window.
+    fn sent(&self) -> Option<(JobId, String, isize)> {
+        self.last.iter().find_map(|e| match e {
+            Effect::Insert { id, text, target, .. } => Some((*id, text.clone(), target.hwnd)),
+            _ => None,
+        })
     }
 
     fn count(&self, matching: impl Fn(&Effect) -> bool) -> usize {
@@ -232,7 +252,9 @@ fn a_dictation_from_key_press_to_text() {
     let id = rig.newest();
     assert_eq!(id, 100);
     let order: Vec<&str> = rig.last.iter().map(name).collect();
-    assert_eq!(order, ["ReadContext", "EngineBegin", "StartCapture", "Save", "Pill", "GrabEsc", "Ticking"]);
+    let expected =
+        ["ReadContext", "PrepareInsert", "EngineBegin", "StartCapture", "Save", "Pill", "GrabEsc", "Ticking"];
+    assert_eq!(order, expected);
     assert_eq!(rig.pill.phase, PillPhase::Arming, "R29: not 'speak' before the microphone is open");
 
     rig.wait(40).input(Input::ContextReady { id, target: chat(), field: text_box() });
@@ -276,6 +298,7 @@ fn name(effect: &Effect) -> &'static str {
         Effect::StopCapture { .. } => "StopCapture",
         Effect::AbortCapture { .. } => "AbortCapture",
         Effect::ReadContext { .. } => "ReadContext",
+        Effect::PrepareInsert { .. } => "PrepareInsert",
         Effect::EngineBegin { .. } => "EngineBegin",
         Effect::EngineContext { .. } => "EngineContext",
         Effect::EngineFinish { .. } => "EngineFinish",
@@ -307,11 +330,16 @@ fn idle_means_idle() {
 }
 
 #[test]
-fn r4_says_sent_when_the_app_does_not_let_us_check() {
-    let mut rig = Rig::new();
-    let id = rig.speak();
-    rig.answer(id, SENTENCE).input(Input::Inserted { id, outcome: InsertOutcome::Sent, ms: 30.0 });
-    assert!(matches!(rig.pill.message, PillMessage::Inserted { verified: false, .. }));
+fn r4_says_typed_only_with_proof() {
+    for (outcome, proof) in
+        [(InsertOutcome::Verified, true), (InsertOutcome::Delivered, true), (InsertOutcome::Sent, false)]
+    {
+        let mut rig = Rig::new();
+        let id = rig.speak();
+        rig.answer(id, SENTENCE).input(Input::Inserted { id, outcome: outcome.clone(), ms: 30.0 });
+        assert!(matches!(rig.pill.message, PillMessage::Inserted { verified, .. } if verified == proof), "{outcome:?}");
+        assert_eq!((rig.pill.phase, rig.row(id).outcome), (PillPhase::Done, Some(outcome)));
+    }
 }
 
 // --- the key
@@ -808,13 +836,9 @@ fn text_is_held_when_it_cannot_be_typed_there() {
         assert_eq!(rig.row(id).outcome, Some(InsertOutcome::Held(reason)));
         assert_eq!((rig.row(id).status, rig.row(id).text), (Some(RowStatus::Ok), Some(SENTENCE.into())));
 
-        rig.wait(20_000).click(PillButton::InsertHere);
-        let typed = rig.last.iter().find_map(|e| match e {
-            Effect::Insert { id, text, target, .. } => Some((*id, text.clone(), target.hwnd)),
-            _ => None,
-        });
-        let (operation, text, hwnd) = typed.expect("typed on request");
-        assert_eq!((text.as_str(), hwnd), (SENTENCE, 0), "wherever the caret is now");
+        rig.wait(20_000).click(PillButton::InsertHere).see(Target { hwnd: 77, ..chat() }, text_box());
+        let (operation, text, hwnd) = rig.sent().expect("typed on request");
+        assert_eq!((text.as_str(), hwnd), (SENTENCE, 77), "wherever the caret is now");
         rig.typed(operation);
         assert_eq!(rig.row(id).outcome, Some(InsertOutcome::Verified), "the row knows");
         assert!(rig.row(operation).status.is_none(), "the operation is no row of its own");
@@ -848,6 +872,86 @@ fn context_that_arrives_after_the_release_still_counts() {
     rig.input(Input::ContextReady { id, target: Target { elevated: true, ..chat() }, field: text_box() });
     rig.answer(id, SENTENCE);
     assert_eq!(rig.pill.message, PillMessage::Hold(HoldReason::Elevated));
+}
+
+#[test]
+fn the_look_at_key_up_decides_where_the_text_goes() {
+    let mut rig = Rig::new();
+    let id = rig.begin_in(chat(), Field { state: FieldState::NotText, ..Field::default() });
+    assert_eq!(rig.pill.message, PillMessage::Hold(HoldReason::NoTextField));
+    // Hands-free: the user clicks into the mail they wanted while still talking.
+    let mail = Target { hwnd: 31, exe: "olk.exe".into(), label: "Outlook".into(), kind: AppKind::Email, ..chat() };
+    rig.up().talk(id, 1500).down().see(mail, text_box());
+    assert_eq!(rig.pill.target, "Outlook");
+    assert!(rig.did(|e| matches!(e, Effect::EngineContext { target: Some(t), .. } if t.exe == "olk.exe")));
+    rig.end_capture(id).answer(id, SENTENCE);
+    assert_eq!(rig.sent().map(|sent| sent.2), Some(31));
+}
+
+#[test]
+fn a_look_that_sees_less_does_not_erase_what_was_known() {
+    let password = Field { state: FieldState::Password, ..Field::default() };
+    let nothing_focused = Target::default();
+    let own = Target { hwnd: 50, kind: AppKind::Own, exe: "kalam.exe".into(), ..chat() };
+    for (first, target, field, hwnd) in [
+        (text_box(), chat(), Field::default(), Some(11)),
+        (text_box(), nothing_focused, Field::default(), Some(11)),
+        (text_box(), own, Field::default(), Some(11)),
+        (password, chat(), Field::default(), None),
+    ] {
+        let mut rig = Rig::new();
+        let id = rig.begin_in(chat(), first.clone());
+        rig.talk(id, 900).up().see(target.clone(), field).end_capture(id).answer(id, SENTENCE);
+        assert_eq!(rig.sent().map(|sent| sent.2), hwnd, "{:?} then {:?}", first.state, target.exe);
+    }
+}
+
+#[test]
+fn a_look_that_is_older_than_the_last_insert_is_brought_up_to_date() {
+    let mut rig = Rig::new();
+    let (a, b) = (rig.speak(), rig.speak());
+    rig.answer(a, "Hello there.").typed(a);
+    // Asked for at the key-up of b, answered from before a was typed.
+    rig.input(Input::ContextReady { id: b, target: chat(), field: text_box() }).answer(b, "How are you?");
+    let before = rig.last.iter().find_map(|e| match e {
+        Effect::Insert { field, .. } => field.before.clone(),
+        _ => None,
+    });
+    assert_eq!(before.as_deref(), Some("Hello there."));
+}
+
+#[test]
+fn a_locked_screen_is_not_looked_at() {
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.talk(id, 900).input(Input::Interrupted);
+    assert!(!rig.did(|e| matches!(e, Effect::ReadContext { .. })));
+}
+
+#[test]
+fn new_ways_to_fail_are_held_like_the_others() {
+    for reason in [HoldReason::TargetBusy, HoldReason::UserMovedOn, HoldReason::ModifiersHeld] {
+        let mut rig = Rig::new();
+        let id = rig.speak();
+        rig.answer(id, SENTENCE).input(Input::Inserted { id, outcome: InsertOutcome::Held(reason), ms: 900.0 });
+        assert_eq!((rig.pill.phase, rig.pill.message.clone()), (PillPhase::Held, PillMessage::Hold(reason)));
+        assert!(rig.pill.buttons.contains(&PillButton::InsertHere) && rig.pill.preview == SENTENCE);
+    }
+}
+
+#[test]
+fn the_worker_is_told_how_to_type() {
+    let rule = AppRule { exe: "whatsapp.exe".into(), method: Some(InsertMethod::Type), ..AppRule::default() };
+    let with_rule = Settings { app_rules: vec![rule], ..settings() };
+    let paste = Settings { insert_method: InsertMethod::Paste, ..settings() };
+    for (settings, expected) in
+        [(settings(), InsertMethod::Auto), (with_rule, InsertMethod::Type), (paste, InsertMethod::Paste)]
+    {
+        let mut rig = Rig::with(settings);
+        let id = rig.speak();
+        rig.answer(id, SENTENCE);
+        assert!(rig.did(|e| matches!(e, Effect::Insert { method, .. } if *method == expected)), "{expected:?}");
+    }
 }
 
 #[test]
@@ -972,7 +1076,7 @@ fn r5_paste_last_works_anywhere() {
     rig.input(Input::HotkeyUp(HotkeyId::PasteLast)).wait(6100);
 
     let id = rig.speak();
-    rig.answer(id, SENTENCE).typed(id).wait(5000).input(paste.clone());
+    rig.answer(id, SENTENCE).typed(id).wait(5000).input(paste.clone()).see(chat(), text_box());
     for _ in 0..10 {
         rig.wait(40).input(paste.clone());
     }
@@ -987,10 +1091,42 @@ fn r5_paste_last_works_anywhere() {
 }
 
 #[test]
+fn pasting_looks_first_and_never_types_into_a_password() {
+    let mut rig = Rig::new();
+    rig.brain.set_last_text(SENTENCE.into());
+    let paste = |rig: &mut Rig| {
+        rig.input(Input::HotkeyDown(HotkeyId::PasteLast)).input(Input::HotkeyUp(HotkeyId::PasteLast));
+    };
+    paste(&mut rig);
+    assert!(rig.typed_texts().is_empty(), "looks first");
+    rig.wait(300);
+    let (id, _, hwnd) = rig.sent().expect("an app that does not answer is not waited for");
+    assert_eq!(hwnd, 0);
+    rig.typed(id).wait(2000);
+
+    rig.input(Input::HotkeyDown(HotkeyId::PasteLast));
+    rig.see(chat(), Field { state: FieldState::Password, ..Field::default() });
+    assert_eq!((rig.sent(), rig.pill.message.clone()), (None, PillMessage::Hold(HoldReason::Password)));
+    let own = Target { kind: AppKind::Own, ..chat() };
+    rig.click(PillButton::InsertHere).see(own, Field::default());
+    assert_eq!((rig.sent(), rig.pill.message.clone()), (None, PillMessage::Hold(HoldReason::NoTextField)));
+    rig.click(PillButton::InsertHere).see(chat(), text_box());
+    assert_eq!(rig.sent().map(|sent| sent.1), Some(SENTENCE.into()), "the third place works");
+}
+
+#[test]
+fn paste_works_for_people_who_chose_copy_only() {
+    let mut rig = Rig::with(Settings { insert_method: InsertMethod::CopyOnly, ..settings() });
+    rig.brain.set_last_text(SENTENCE.into());
+    rig.input(Input::HotkeyDown(HotkeyId::PasteLast)).see(chat(), text_box());
+    assert!(rig.did(|e| matches!(e, Effect::Insert { method: InsertMethod::Auto, .. })));
+}
+
+#[test]
 fn paste_last_works_right_after_a_restart() {
     let mut rig = Rig::new();
     rig.brain.set_last_text(SENTENCE.into());
-    rig.input(Input::HotkeyDown(HotkeyId::PasteLast));
+    rig.input(Input::HotkeyDown(HotkeyId::PasteLast)).see(chat(), text_box());
     assert_eq!(rig.typed_texts().len(), 1);
 }
 
@@ -1001,7 +1137,7 @@ fn paste_last_means_the_newest_text_even_if_it_was_not_typed() {
     let b = rig.begin_in(chat(), Field { state: FieldState::NotText, ..Field::default() });
     rig.talk(b, 900).up().end_capture(b).answer(b, SECOND).answer(a, SENTENCE).typed(a);
     assert_eq!(rig.row(b).outcome, Some(InsertOutcome::Held(HoldReason::NoTextField)));
-    rig.input(Input::HotkeyDown(HotkeyId::PasteLast));
+    rig.input(Input::HotkeyDown(HotkeyId::PasteLast)).see(chat(), text_box());
     assert_eq!(rig.typed_texts().last().map(|t| t.1.clone()), Some(SECOND.into()));
 }
 
@@ -1029,7 +1165,7 @@ fn r38_undo_cleanup_swaps_to_the_literal_words_and_back() {
         (old.trim().to_string(), new.trim().to_string())
     };
     assert_eq!(swap(&mut rig), (clean.to_string(), literal.to_string()));
-    rig.wait(2000).input(Input::HotkeyDown(HotkeyId::PasteLast));
+    rig.wait(2000).input(Input::HotkeyDown(HotkeyId::PasteLast)).see(chat(), text_box());
     assert_eq!(
         rig.typed_texts().last().map(|t| t.1.clone()),
         Some(literal.into()),
@@ -1094,6 +1230,28 @@ fn a_voice_edit_replaces_the_selection() {
     rig.typed(id).click(PillButton::UndoCleanup);
     let back = "يرجى العلم بأن الاجتماع قد تأجل";
     assert!(rig.did(|e| matches!(e, Effect::Replace { text, .. } if text == back)), "R51: the original comes back");
+}
+
+#[test]
+fn a_voice_edit_stays_with_its_selection() {
+    let run = |target: Target, selection: Option<&str>| {
+        let mut rig = Rig::new();
+        let id = edit(&mut rig, Some("النص الأصلي"));
+        rig.input(Input::CaptureStarted { id, mic: "m".into() }).talk(id, 900);
+        rig.input(Input::HotkeyUp(HotkeyId::EditSelection));
+        rig.see(target, Field { selection: selection.map(String::from), ..text_box() });
+        rig.end_capture(id).answer(id, "النص الجديد");
+        rig
+    };
+    let elsewhere = Target { hwnd: 90, ..chat() };
+    assert_eq!(run(chat(), Some("النص الأصلي")).sent().map(|s| s.2), Some(11));
+    assert_eq!(run(chat(), None).sent().map(|s| s.2), Some(11), "the app does not say: assume it is still there");
+    assert_eq!(run(elsewhere, Some("")).sent().map(|s| s.2), Some(11), "the edit belongs to the first window");
+    for moved in ["", "نص تاني خالص"] {
+        let rig = run(chat(), Some(moved));
+        assert!(rig.typed_texts().is_empty(), "it would replace or split something else");
+        assert_eq!((rig.pill.phase, rig.pill.preview.as_str()), (PillPhase::Held, "النص الجديد"));
+    }
 }
 
 #[test]
@@ -1169,7 +1327,7 @@ fn r36_a_second_wrong_answer_leaves_the_live_words_for_the_user() {
     for button in [PillButton::Retry, PillButton::InsertHere, PillButton::Copy] {
         assert!(rig.pill.buttons.contains(&button), "{button:?}");
     }
-    rig.click(PillButton::InsertHere);
+    rig.click(PillButton::InsertHere).see(chat(), text_box());
     assert_eq!(rig.typed_texts().last().map(|t| t.1.clone()), Some(SENTENCE.into()));
 }
 
@@ -1288,7 +1446,7 @@ fn r48_a_used_up_quota_is_retried_when_an_engine_works_again() {
     rig.typed(b).answer(a, SENTENCE);
     assert_eq!(rig.typed_texts().len(), 1, "the old one goes to the history only");
     assert_eq!((rig.row(a).status, rig.row(a).text), (Some(RowStatus::Ok), Some(SENTENCE.into())));
-    rig.input(Input::HotkeyDown(HotkeyId::PasteLast));
+    rig.input(Input::HotkeyDown(HotkeyId::PasteLast)).see(chat(), text_box());
     assert!(rig.typed_texts().last().is_some_and(|t| t.1 == SECOND), "and does not become 'the last text'");
 }
 

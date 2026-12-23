@@ -1,12 +1,15 @@
 //! Getting the text into the app: in the order it was spoken, one at a time, and into the hands of the user when it
 //! cannot be typed.
-use super::job::{End, Job, Stage, Words, INSERTING};
+use super::job::{End, Job, Stage, Words, INSERTING, LOOKING};
 use super::pill::Card;
 use super::*;
-use crate::text::fit_to_caret;
+use crate::text::{fit_to_caret, words as count_words};
 
 /// Text around the caret is only needed for spacing and capitals.
 const CONTEXT_CHARS: usize = 200;
+/// Where an app hides its text, what Kalam typed there last stands in for it, but only this long: by then the user has
+/// probably sent the message or typed something.
+const STILL_THERE: Duration = Duration::from_secs(60);
 
 /// One thing to be typed. `id` names the operation; for a dictation typed for the first time it is the dictation itself.
 #[derive(Clone, Debug)]
@@ -17,12 +20,24 @@ pub(super) struct Typing {
     words: Words,
     /// The words, shaped for this place.
     typed: String,
-    /// `typed` was adapted to the text around the caret (a voice edit is taken as it is).
+    /// Fit it to the text around the caret (a voice edit is taken as it is).
     shaped: bool,
+    smart_spacing: bool,
     replaces: Replaces,
+    method: InsertMethod,
     target: Target,
     field: Field,
+    stage: TypingStage,
     until: Now,
+    done_at: Now,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TypingStage {
+    Waiting,
+    /// Finding out where the caret is.
+    Looking,
+    Sent,
 }
 
 #[derive(Clone, Debug)]
@@ -36,13 +51,20 @@ enum Replaces {
 /// Why this dictation must not be typed, as far as we know before trying.
 pub(super) fn hold_reason(job: &Job) -> Option<HoldReason> {
     let target = job.target.as_ref()?;
+    if job.selection_gone {
+        return Some(HoldReason::TargetGone);
+    }
+    refusal(target, &job.field)
+}
+
+fn refusal(target: &Target, field: &Field) -> Option<HoldReason> {
     if target.elevated {
         return Some(HoldReason::Elevated);
     }
     if target.hwnd == 0 {
         return Some(HoldReason::NoTextField);
     }
-    match job.field.state {
+    match field.state {
         FieldState::Password => Some(HoldReason::Password),
         FieldState::ReadOnly => Some(HoldReason::ReadOnly),
         FieldState::NotText => Some(HoldReason::NoTextField),
@@ -52,15 +74,51 @@ pub(super) fn hold_reason(job: &Job) -> Option<HoldReason> {
 
 /// The user wants text on the clipboard only, or Kalam's own window is in front with no text box selected.
 fn copy_only(job: &Job) -> bool {
-    let method = job.rule().and_then(|rule| rule.method).unwrap_or(job.settings.insert_method);
     let own = job.target.as_ref().is_some_and(|t| t.kind == AppKind::Own) && job.field.state != FieldState::Editable;
-    method == InsertMethod::CopyOnly || own
+    job.method() == InsertMethod::CopyOnly || own
 }
 
 impl Typing {
     /// What a message about it is about. Pasting the last text again belongs to no history row, only to itself.
     fn subject(&self) -> Option<JobId> {
         Some(self.row.unwrap_or(self.id))
+    }
+
+    /// A dictation typed for the first time, not one the user asked to have again.
+    fn is_first(&self) -> bool {
+        self.row == Some(self.id)
+    }
+
+    fn shape(&mut self, text: &str, last_insert: Option<&str>) {
+        self.typed = if !self.shaped {
+            text.to_string()
+        } else if self.smart_spacing {
+            fit_to_caret(text, &self.field, &self.target, last_insert)
+        } else {
+            let blind = Field { before: None, after: None, ..self.field.clone() };
+            fit_to_caret(text, &blind, &self.target, None)
+        };
+    }
+
+    pub(super) fn is_since(&self, time: Now) -> bool {
+        self.done_at >= time
+    }
+
+    /// Adds what was typed to the text that `job` believes to be in front of the caret, if it is the same caret.
+    pub(super) fn push_caret(&self, job: &mut Job) {
+        let same = job.target.as_ref().is_some_and(|target| same_place(self, target, &job.field));
+        let Some(before) = job.field.before.as_mut().filter(|before| same && !before.ends_with(&self.typed)) else {
+            return;
+        };
+        if let Replaces::Last(old) = &self.replaces {
+            let kept = before.strip_suffix(old.as_str()).unwrap_or(before).len();
+            before.truncate(kept);
+        }
+        before.push_str(&self.typed);
+        if let Some((cut, _)) = before.char_indices().rev().nth(CONTEXT_CHARS) {
+            before.drain(..cut);
+        }
+        job.field.selection = None;
     }
 }
 
@@ -70,7 +128,7 @@ impl Orchestrator {
     pub(super) fn type_next(&mut self) {
         while self.typing.is_none() {
             if let Some(errand) = self.errands.pop_front() {
-                self.send(errand);
+                self.look_or_send(errand);
             } else if let Some(id) = self.next_to_type() {
                 self.deliver(id);
             } else {
@@ -110,34 +168,79 @@ impl Orchestrator {
             return;
         }
         job.stage = Stage::Inserting;
-        let target = job.target.clone().unwrap_or_default();
-        let field = job.field.clone();
-        let shaped = !job.is_edit();
-        let (typed, replaces) = if shaped {
-            let before = self.last_typed.as_ref().filter(|last| same_place(last, &target, &field));
-            let before = before.map(|last| last.typed.as_str());
-            (fit_to_caret(&words.text, &field, &target, before), Replaces::Nothing)
-        } else {
-            (words.text.clone(), Replaces::Selection)
+        let mut typing = Typing {
+            id,
+            row: Some(id),
+            words,
+            typed: String::new(),
+            shaped: !job.is_edit(),
+            smart_spacing: job.settings.smart_spacing,
+            replaces: if job.is_edit() { Replaces::Selection } else { Replaces::Nothing },
+            method: job.method(),
+            target: job.target.clone().unwrap_or_default(),
+            field: job.field.clone(),
+            stage: TypingStage::Waiting,
+            until: Now::ZERO,
+            done_at: Now::ZERO,
         };
-        self.send(Typing { id, row: Some(id), words, typed, shaped, replaces, target, field, until: Now::ZERO });
+        self.shape_here(&mut typing);
+        self.send(typing);
+    }
+
+    fn shape_here(&self, typing: &mut Typing) {
+        let recent = self.last_typed.as_ref().filter(|last| last.is_since(self.now.saturating_sub(STILL_THERE)));
+        let last = recent.filter(|last| same_place(last, &typing.target, &typing.field));
+        let text = typing.words.text.clone();
+        typing.shape(&text, last.map(|last| last.typed.as_str()));
+    }
+
+    /// "Wherever the caret is now" needs a quick look first: spacing, no line breaks into a terminal, no passwords.
+    fn look_or_send(&mut self, mut typing: Typing) {
+        if typing.target.hwnd != 0 {
+            self.send(typing);
+            return;
+        }
+        (typing.stage, typing.until) = (TypingStage::Looking, self.now + LOOKING);
+        self.out.push(Effect::ReadContext { id: typing.id });
+        self.typing = Some(typing);
+    }
+
+    /// The answer to that look.
+    pub(super) fn on_place(&mut self, id: JobId, target: Target, field: Field) {
+        let looking = |typing: &mut Typing| typing.id == id && typing.stage == TypingStage::Looking;
+        let Some(mut typing) = self.typing.take_if(looking) else { return };
+        let is_own = target.kind == AppKind::Own && field.state != FieldState::Editable;
+        if let Some(reason) = refusal(&target, &field).or(is_own.then_some(HoldReason::NoTextField)) {
+            self.not_typed(typing, reason);
+            return;
+        }
+        (typing.target, typing.field) = (target, field);
+        self.shape_here(&mut typing);
+        self.send(typing);
     }
 
     fn send(&mut self, mut typing: Typing) {
-        typing.until = self.now + INSERTING;
-        let Typing { id, typed, target, field, .. } = typing.clone();
+        if typing.typed.is_empty() {
+            // Only a line break was said, and this field takes none.
+            self.not_typed(typing, HoldReason::NoTextField);
+            return;
+        }
+        (typing.stage, typing.until) = (TypingStage::Sent, self.now + INSERTING);
+        let Typing { id, typed: text, target, field, method, .. } = typing.clone();
+        // Asked for by hand, so "copy only" does not count.
+        let method = if method == InsertMethod::CopyOnly { InsertMethod::Auto } else { method };
         self.out.push(match &typing.replaces {
-            Replaces::Last(old) => Effect::Replace { id, old: old.clone(), text: typed, target, field },
+            Replaces::Last(old) => Effect::Replace { id, old: old.clone(), text, target, field, method },
             other => {
                 let replace_selection = matches!(other, Replaces::Selection);
-                Effect::Insert { id, text: typed, target, field, replace_selection }
+                Effect::Insert { id, text, target, field, method, replace_selection }
             }
         });
         self.typing = Some(typing);
     }
 
     pub(super) fn on_inserted(&mut self, id: JobId, outcome: InsertOutcome, took_ms: f32) {
-        if let Some(typing) = self.typing.take_if(|typing| typing.id == id) {
+        if let Some(typing) = self.typing.take_if(|typing| typing.id == id && typing.stage == TypingStage::Sent) {
             match outcome {
                 InsertOutcome::Held(reason) => self.not_typed(typing, reason),
                 done => self.typed(typing, done, took_ms),
@@ -154,37 +257,52 @@ impl Orchestrator {
         self.typing.as_ref().map(|typing| typing.until)
     }
 
-    pub(super) fn give_up_typing(&mut self) {
-        if let Some(typing) = self.typing.take() {
+    pub(super) fn on_typing_deadline(&mut self) {
+        let Some(mut typing) = self.typing.take() else { return };
+        if typing.stage == TypingStage::Looking {
+            // The app does not answer. The worker still types into whatever is focused.
+            self.shape_here(&mut typing);
+            self.send(typing);
+        } else {
             self.overdue = Some(typing.clone());
             self.not_typed(typing, HoldReason::Error);
         }
     }
 
-    fn typed(&mut self, typing: Typing, outcome: InsertOutcome, took_ms: f32) {
-        let released_at =
-            typing.row.filter(|row| *row == typing.id).and_then(|id| self.close(id, End::Done)?.released_at);
+    fn typed(&mut self, mut typing: Typing, outcome: InsertOutcome, took_ms: f32) {
+        // A very late answer can meet a dictation that is being transcribed once more; that goes on.
+        let first = self.jobs.iter_mut().find(|job| typing.is_first() && job.id == typing.id);
+        let first = first.filter(|job| matches!(job.stage, Stage::Inserting | Stage::Closed(_)));
+        let released_at = first.and_then(|job| {
+            job.stage = Stage::Closed(End::Done);
+            job.released_at
+        });
         let total_ms = released_at.map(|at| self.now.saturating_sub(at).as_secs_f32() * 1000.0);
         let message = PillMessage::Inserted {
             words: count_words(&typing.words.text),
             ms: total_ms.unwrap_or(took_ms),
-            verified: outcome == InsertOutcome::Verified,
+            verified: outcome != InsertOutcome::Sent,
         };
         if let Some(row) = typing.row {
             self.save_outcome(row, outcome, total_ms);
         }
         self.show_card(Card::done(typing.subject(), message, typing.words.other.is_some()));
-        self.follow_the_caret(&typing);
+        // Dictations that are still on their way read the text around the caret before this one was typed there. Without
+        // this, two quick sentences would join as "there.How" (R39).
+        self.jobs.iter_mut().filter(|job| job.is_open()).for_each(|job| typing.push_caret(job));
         if matches!(typing.replaces, Replaces::Last(_)) {
             // The user prefers this wording, so "paste last" gives it too.
             self.last_words = typing.words.clone();
         }
+        typing.done_at = self.now;
         self.last_typed = Some(typing);
     }
 
     fn not_typed(&mut self, typing: Typing, reason: HoldReason) {
+        if typing.is_first() {
+            self.close(typing.id, End::Held);
+        }
         if let Some(row) = typing.row {
-            self.close(row, End::Held);
             self.save_outcome(row, InsertOutcome::Held(reason), None);
         }
         self.show_card(Card::held(typing.subject(), reason, typing.words));
@@ -207,27 +325,6 @@ impl Orchestrator {
 
     fn save_outcome(&mut self, id: JobId, outcome: InsertOutcome, total_ms: Option<f32>) {
         self.save(SaveRow { id, outcome: Some(outcome), total_ms, ..SaveRow::default() });
-    }
-
-    /// Dictations that are still on their way read the text around the caret before this one was typed there. Without
-    /// this, two quick sentences would join as "there.How" (R39).
-    fn follow_the_caret(&mut self, typing: &Typing) {
-        for job in self.jobs.iter_mut().filter(|job| job.is_open()) {
-            let same = job.target.as_ref().is_some_and(|target| same_place(typing, target, &job.field));
-            let Some(before) = job.field.before.as_mut().filter(|before| same && !before.ends_with(&typing.typed))
-            else {
-                continue;
-            };
-            if let Replaces::Last(old) = &typing.replaces {
-                let kept = before.strip_suffix(old.as_str()).unwrap_or(before).len();
-                before.truncate(kept);
-            }
-            before.push_str(&typing.typed);
-            if let Some((cut, _)) = before.char_indices().rev().nth(CONTEXT_CHARS) {
-                before.drain(..cut);
-            }
-            job.field.selection = None;
-        }
     }
 
     // --- what the user asks for
@@ -261,13 +358,17 @@ impl Orchestrator {
         self.errands.push_back(Typing {
             id,
             row,
-            typed: words.text.clone(),
             words,
-            shaped: false,
+            typed: String::new(),
+            shaped: true,
+            smart_spacing: self.settings.smart_spacing,
             replaces: Replaces::Nothing,
+            method: self.settings.insert_method,
             target: Target::default(),
             field: Field::default(),
+            stage: TypingStage::Waiting,
             until: Now::ZERO,
+            done_at: Now::ZERO,
         });
     }
 
@@ -282,20 +383,17 @@ impl Orchestrator {
         let Some(last) = self.last_typed.clone().filter(|_| self.typing.is_none() && self.errands.is_empty()) else {
             return;
         };
-        let Some(other) = last.words.other else { return };
-        let typed = if last.shaped { fit_to_caret(&other, &last.field, &last.target, None) } else { other.clone() };
-        let id = self.new_id();
-        self.errands.push_back(Typing {
-            id,
+        let Some(other) = last.words.other.clone() else { return };
+        let mut swap = Typing {
+            id: self.new_id(),
             row: None,
-            words: Words { text: other, other: Some(last.words.text) },
-            typed,
-            shaped: last.shaped,
-            replaces: Replaces::Last(last.typed),
-            target: last.target,
-            field: last.field,
-            until: Now::ZERO,
-        });
+            words: Words { text: other.clone(), other: Some(last.words.text.clone()) },
+            replaces: Replaces::Last(last.typed.clone()),
+            stage: TypingStage::Waiting,
+            ..last
+        };
+        swap.shape(&other, None);
+        self.errands.push_back(swap);
     }
 }
 
@@ -304,9 +402,4 @@ fn same_place(typing: &Typing, target: &Target, field: &Field) -> bool {
         && typing.target.hwnd == target.hwnd
         && typing.target.focus_hwnd == target.focus_hwnd
         && typing.field.runtime_id == field.runtime_id
-}
-
-/// Words as a person would count them: a lone dash or full stop is not one.
-fn count_words(text: &str) -> u32 {
-    text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count() as u32
 }
