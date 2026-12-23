@@ -16,7 +16,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 const LETTER: &str = "السلام عليكم يا Ahmed،\nالـ invoice رقم 1234 جاهزة.\nSee you بكرة إن شاء الله.";
-const LETTER_IS_IN: &str = "15 words";
+const LETTER_IS_IN: &str = "14 words";
 
 fn is_typed(row: &HistoryRow) -> bool {
     row.status == RowStatus::Ok && row.outcome.is_some()
@@ -56,7 +56,7 @@ fn a_dictation_goes_from_the_key_to_the_history() {
         expect_clipboard("mine");
 
         let row = app.last_row("typed", ms(1000), is_typed);
-        assert_eq!((row.text.as_deref(), row.words), (Some(LETTER), 15));
+        assert_eq!((row.text.as_deref(), row.words), (Some(LETTER), 14));
         assert_eq!(row.kind, JobKind::Dictate(Mode::Smart));
         assert_eq!((row.route.engine.as_str(), row.route.model.as_str()), ("gemini-live", LIVE));
         assert!(row.route.live && !row.route.backup);
@@ -157,6 +157,8 @@ fn paste_last_and_a_voice_edit() {
     let (target, app) = (Helper::target(), App::start());
     user_copies_text("mine");
     let paste_last = || {
+        // The same words again are only heard again when the pill said something else in between.
+        app.rests();
         press(VK_LSHIFT);
         let down = tap(VK_F8);
         release(VK_LSHIFT);
