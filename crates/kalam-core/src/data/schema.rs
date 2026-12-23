@@ -1,5 +1,6 @@
 //! kalam.db: opening it, its tables, and the one-time move from the table Kalam 1 wrote.
-use super::history::{count_words, to_json};
+use super::history::to_json;
+use crate::text::words as count_words;
 use super::{search, Error, Result, RowStatus};
 use crate::types::{JobKind, Mode};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row, Transaction, TransactionBehavior};
@@ -322,7 +323,7 @@ mod tests {
         let row = &rows[1];
         assert_eq!(row.text.as_deref(), Some("بكره عندنا الـ meeting"));
         assert_eq!((row.ts, row.status, row.kind), (1_000.0, RowStatus::Ok, JobKind::Dictate(Mode::Rewrite)));
-        assert_eq!((row.app.as_str(), row.app_label.as_str(), row.words), ("whatsapp.exe", "WhatsApp", 4));
+        assert_eq!((row.app.as_str(), row.app_label.as_str(), row.words), ("whatsapp.exe", "WhatsApp", 3));
         assert_eq!((row.route.engine.as_str(), row.route.model.as_str()), ("gemini-flash", "gemini-3.5-flash-lite"));
         assert_eq!((row.audio_secs, row.final_ms, row.total_ms), (5.5, Some(1_620.0), Some(1_700.0)));
         assert_eq!((row.usage.audio_tokens, row.usage.text_tokens, row.usage.out_tokens), (170, 800, 12));

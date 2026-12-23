@@ -30,7 +30,6 @@ pub(super) const MIC_SILENT: Duration = ms(1500);
 /// Recorded after key-up: long while the user is still speaking the last syllable, short when they already stopped (R30).
 pub(super) const TAIL: Duration = ms(250);
 pub(super) const SHORT_TAIL: Duration = ms(60);
-pub(super) const ALREADY_QUIET: Duration = ms(200);
 /// Warning before the recording limit (R18).
 pub(super) const WARN_BEFORE: Duration = ms(60_000);
 

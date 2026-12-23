@@ -10,7 +10,7 @@ use kalam_engine::{ids, EngineEvent, LocalModelState};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 const EVERYONE: [&str; 3] = ["gemini", "elevenlabs", "groq"];
@@ -257,6 +257,10 @@ fn rewrite_polishes_the_live_text_and_never_loses_it() {
     assert_eq!(rig.dictate(3, REWRITE).unwrap().text, "raw words");
 }
 
+/// Windows knocks three more times, every 500 ms, before it believes that a port of this very PC is closed. A PC without
+/// internet does not have that delay: there is no way to the address at all.
+const REFUSAL: Duration = Duration::from_millis(if cfg!(windows) { 2_100 } else { 0 });
+
 #[test]
 fn a_network_that_dies_under_the_open_connection_counts_as_offline() {
     let rig = Rig::new(&["gemini"]);
@@ -273,7 +277,28 @@ fn a_network_that_dies_under_the_open_connection_counts_as_offline() {
 }
 
 #[test]
-fn without_a_network_the_failure_is_immediate_and_its_return_is_reported() {
+fn without_a_network_the_failure_is_immediate() {
+    // Nothing can be connected to port 0; every system says so at once.
+    let rig = Rig::with(&EVERYONE, tuning(), None, |c| {
+        let e = &mut c.endpoints;
+        for address in [&mut e.gemini_https, &mut e.elevenlabs_https, &mut e.groq_https] {
+            *address = "http://127.0.0.1:0".into();
+        }
+        e.gemini_wss = "ws://127.0.0.1:0".into();
+    });
+    for id in [1, 2] {
+        rig.begin(id, SMART);
+        rig.push(id, &speech(1.0));
+        std::thread::sleep(ms(300));
+        let up = Instant::now();
+        rig.engine.finish(id, 1.0);
+        assert_eq!(rig.end_of(id), Err(FailReason::Offline));
+        assert!(up.elapsed() < ms(300), "{:?}", up.elapsed());
+    }
+}
+
+#[test]
+fn the_return_of_the_network_is_reported_once() {
     let rig = Rig::new(&EVERYONE);
     rig.wait_for_spare();
     rig.dictate(1, SMART).unwrap();
@@ -284,16 +309,16 @@ fn without_a_network_the_failure_is_immediate_and_its_return_is_reported() {
     for id in [2, 3] {
         rig.begin(id, SMART);
         rig.push(id, &speech(1.0));
-        std::thread::sleep(ms(300));
+        std::thread::sleep(REFUSAL + ms(300));
         let up = Instant::now();
         rig.engine.finish(id, 1.0);
         assert_eq!(rig.end_of(id), Err(FailReason::Offline));
-        assert!(up.elapsed() < ms(300), "{:?}", up.elapsed());
+        assert!(up.elapsed() < REFUSAL * 3 + ms(300), "{:?}", up.elapsed());
     }
     rig.listen(ms(300));
     assert!(!rig.has(|e| matches!(e, EngineEvent::NetworkBack)));
     rig.mock.listen(true);
-    assert!(rig.wait_for(ms(4_000), |e| matches!(e, EngineEvent::NetworkBack).then_some(())).is_some());
+    assert!(rig.wait_for(REFUSAL + ms(4_000), |e| matches!(e, EngineEvent::NetworkBack).then_some(())).is_some());
     assert!(rig.dictate(4, SMART).unwrap().route.live);
     let back = rig.log.borrow().iter().filter(|(_, e)| matches!(e, EngineEvent::NetworkBack)).count();
     assert_eq!(back, 1);
@@ -479,7 +504,7 @@ fn the_offline_engine_listens_only_when_the_others_cannot() {
     std::thread::sleep(ms(50));
     rig.begin(3, SMART);
     rig.push(3, &speech(1.0));
-    std::thread::sleep(ms(300));
+    std::thread::sleep(REFUSAL + ms(300));
     let up = Instant::now();
     rig.engine.finish(3, 1.0);
     let done = rig.end_of(3).unwrap();
