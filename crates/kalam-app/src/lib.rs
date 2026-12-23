@@ -5,5 +5,8 @@ pub mod capture;
 pub mod context;
 pub mod input;
 pub mod insert;
+pub mod os;
 pub mod pill;
+pub mod shell;
 pub mod tray;
+pub mod window;
