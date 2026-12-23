@@ -114,9 +114,9 @@ impl Scene {
         } else {
             self.leaving = Some(before);
             self.shown.jump(0.0);
-            self.shown.to_after(1.0, 0.16, 0.05);
+            self.shown.aim_after(1.0, 0.16, 0.05);
             self.tick.jump(0.0);
-            self.tick.to_after(1.0, 0.26, 0.12);
+            self.tick.aim_after(1.0, 0.26, 0.12);
             self.point_at(None, false);
         }
         self.wave_alpha.to(f32::from(u8::from(self.view.wave.is_some())), 0.14);
