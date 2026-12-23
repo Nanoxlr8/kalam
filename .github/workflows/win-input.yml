@@ -23,7 +23,7 @@ jobs:
       - name: Build
         run: cargo test -p kalam-app --lib --test win_input --test win_capture --no-run
       - name: Unit tests
-        run: cargo test -p kalam-app --lib -- input:: capture::
+        run: "cargo test -p kalam-app --lib -- input:: capture::"
       - name: Hotkeys
         run: cargo test -p kalam-app --test win_input -- --ignored --nocapture --test-threads=1 hotkeys_on
       - name: Microphone
