@@ -4,9 +4,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Antivirus and OneDrive hold a file open for a moment right after it changes, which makes the swap fail.
-const SWAP_TRIES: u32 = 10;
-const SWAP_WAIT: Duration = Duration::from_millis(30);
+/// Antivirus and OneDrive hold a file for a moment after it changes; reading or replacing it fails until they let go.
+const TRIES: u32 = 10;
+const WAIT: Duration = Duration::from_millis(30);
 
 /// `settings.json` + `bak` -> `settings.json.bak`, in the same folder.
 pub fn sibling(path: &Path, suffix: &str) -> PathBuf {
@@ -35,12 +35,22 @@ fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn swap_in(temp: &Path, path: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(temp, path))
+}
+
+/// The whole file. A missing one is reported at once, a busy one is worth a short wait: taking it for damaged would
+/// throw away what the user saved.
+pub fn read(path: &Path) -> io::Result<Vec<u8>> {
+    patiently(|| fs::read(path))
+}
+
+fn patiently<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut tries = 1;
     loop {
-        match fs::rename(temp, path) {
-            Err(_) if tries < SWAP_TRIES => {
+        match action() {
+            Err(e) if e.kind() != io::ErrorKind::NotFound && tries < TRIES => {
                 tries += 1;
-                std::thread::sleep(SWAP_WAIT);
+                std::thread::sleep(WAIT);
             }
             done => return done,
         }
@@ -78,6 +88,27 @@ mod tests {
         assert!(write_atomic(&path, b"new").is_err());
         assert!(path.join("folder in the way").exists());
         assert!(!sibling(&path, "tmp").exists());
+    }
+
+    #[test]
+    fn a_file_that_is_busy_for_a_moment_is_waited_for() {
+        let mut calls = 0;
+        let busy_twice = patiently(|| {
+            calls += 1;
+            if calls < 3 {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                Ok(calls)
+            }
+        });
+        assert_eq!(busy_twice.unwrap(), 3);
+        calls = 0;
+        let missing: io::Result<()> = patiently(|| {
+            calls += 1;
+            Err(io::Error::from(io::ErrorKind::NotFound))
+        });
+        assert!(missing.is_err() && calls == 1, "a missing file is no reason to wait");
+        assert!(read(&std::env::temp_dir()).is_err(), "gives up in the end");
     }
 
     #[test]

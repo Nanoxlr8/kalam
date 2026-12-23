@@ -1,6 +1,6 @@
 //! User settings. File: %APPDATA%\Kalam\settings.json (same file as Kalam 1, so nothing is lost on upgrade).
 //! API keys are NOT stored here; see `data::secrets`.
-use crate::data::files::{sibling, write_atomic};
+use crate::data::files::{read, sibling, write_atomic};
 use crate::types::Mode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -151,7 +151,7 @@ impl Default for Settings {
             pill: PillMode::Always,
             pill_pos: None,
             sounds: true,
-            autostart: false,
+            autostart: true,
             onboarded: false,
             extra: Map::new(),
         }
@@ -406,7 +406,7 @@ fn read_best(path: &Path) -> (Map<String, Value>, Source) {
     if let Some(map) = read_object(&sibling(path, "bak")) {
         return (map, Source::Backup);
     }
-    match std::fs::read(path) {
+    match read(path) {
         Ok(damaged) => salvage(&damaged).map_or((Map::new(), Source::Reset), |map| (map, Source::Salvaged)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Map::new(), Source::Fresh),
         Err(_) => (Map::new(), Source::Reset),
@@ -414,7 +414,7 @@ fn read_best(path: &Path) -> (Map<String, Value>, Source) {
 }
 
 fn read_object(path: &Path) -> Option<Map<String, Value>> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = read(path).ok()?;
     serde_json::from_slice(without_bom(&bytes)).ok()
 }
 
@@ -516,6 +516,8 @@ mod tests {
         assert_eq!(s.settings.hotkey, "right ctrl");
         assert_eq!(s.api_key, None);
         assert!(!s.settings.onboarded, "nobody finished the setup without a key");
+        assert!(s.settings.autostart && Settings::default().autostart);
+        assert!(!from(json!({"version": 2, "autostart": false})).settings.autostart, "a choice is kept");
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub mod opus;
 mod schema;
 mod search;
 pub mod secrets;
+#[cfg(test)]
+mod speed;
 pub mod stats;
 mod store;
 #[cfg(test)]
@@ -24,7 +26,7 @@ pub use attempts::{AttemptEnd, AttemptStatus};
 pub use history::{count_words, Filter, History, ListQuery, Page};
 pub use limits::ModelLimits;
 pub use stats::{HomeStats, Period, UsageStats};
-pub use store::{Opened, Store};
+pub use store::{HistoryCondition, Opened, Store};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

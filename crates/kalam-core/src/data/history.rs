@@ -2,7 +2,7 @@
 use super::{schema, search, Error, HistoryRow, Result, RowStatus};
 use crate::orchestrator::SaveRow;
 use crate::types::*;
-use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::Path;
 
@@ -63,20 +63,22 @@ impl History {
 
     /// The highest id in use, 0 for a new database.
     pub fn last_id(&self) -> Result<JobId> {
-        let sql = "SELECT max(coalesce((SELECT max(id) FROM history WHERE id <= ?1), 0),
-                              coalesce((SELECT max(job) FROM attempts WHERE job <= ?1), 0))";
+        let sql = "SELECT max(coalesce((SELECT max(id) FROM history WHERE id < ?1), 0),
+                              coalesce((SELECT max(job) FROM attempts WHERE job < ?1), 0))";
         let id: i64 = self.db.query_row(sql, [MAX_ID as i64], |row| row.get(0))?;
         Ok(id.max(0) as JobId)
     }
 
     /// Creates the row or updates the known fields. With `keep_text` off nothing that was said reaches the disk: the row
-    /// stays, without words, until the text is delivered.
-    pub fn merge(&mut self, save: &SaveRow, now: f64, keep_text: bool) -> Result<HistoryRow> {
+    /// stays, without words, until the text is delivered. None = the user deleted this row in the meantime; only its
+    /// numbers are saved and there is nothing to show.
+    pub fn merge(&mut self, save: &SaveRow, now: f64, keep_text: bool) -> Result<Option<HistoryRow>> {
         let id = db_id(save.id)?;
         let tx = self.db.transaction()?;
         let Stored { mut row, mut hidden } =
             read(&tx, id)?.unwrap_or_else(|| Stored { row: blank(save.id, now), hidden: false });
-        let keep_text = !hidden && (keep_text || row.text.is_some());
+        let deleted = hidden;
+        let keep_text = !deleted && (keep_text || row.text.is_some());
         apply(&mut row, save);
         if !keep_text {
             (row.text, row.literal) = (None, None);
@@ -88,7 +90,20 @@ impl History {
         write(&tx, id, &row, hidden)?;
         write_text(&tx, id, &row)?;
         tx.commit()?;
-        Ok(row)
+        Ok((!deleted).then_some(row))
+    }
+
+    /// The user fixed the text by hand. The literal words stay as the engine heard them.
+    pub fn correct(&mut self, id: JobId, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            return Err(Error::Invalid("an empty text cannot be saved; delete the row instead".into()));
+        }
+        let mut row = self.get(id)?.ok_or(Error::NotFound)?;
+        set_text(&mut row, text);
+        let tx = self.db.transaction()?;
+        write(&tx, db_id(id)?, &row, false)?;
+        write_text(&tx, db_id(id)?, &row)?;
+        Ok(tx.commit()?)
     }
 
     pub fn get(&self, id: JobId) -> Result<Option<HistoryRow>> {
@@ -97,28 +112,59 @@ impl History {
 
     /// Newest first.
     pub fn list(&self, query: &ListQuery) -> Result<Page> {
-        let limit = if query.limit == 0 { PAGE } else { query.limit.min(MAX_PAGE) };
+        let limit = if query.limit == 0 { PAGE } else { query.limit.min(MAX_PAGE) } as usize;
         let before = query.before.and_then(|id| i64::try_from(id).ok()).unwrap_or(i64::MAX);
         let words = search::words(&query.search);
-        let mut sql = format!("SELECT {COLUMNS} FROM ");
-        // A search walks the small search table from the newest row back and stops when the page is full.
-        sql += if words.is_empty() { "history h" } else { "history_search s CROSS JOIN history h ON h.id = s.id" };
-        sql += " LEFT JOIN history_text t ON t.id = h.id WHERE h.hidden = 0";
-        if query.filter == Filter::Failed {
-            sql += " AND h.status IN ('failed', 'pending')";
+        // One more than fits, to know whether there is another page.
+        let mut ids = if words.is_empty() {
+            self.newest(before, query.filter, limit + 1)?
+        } else {
+            self.matching(&words, before, query.filter, limit + 1)?
+        };
+        let more = ids.len() > limit;
+        ids.truncate(limit);
+        let mut rows = Vec::with_capacity(ids.len());
+        for id in ids {
+            rows.extend(read(&self.db, id)?.map(|stored| stored.row));
         }
-        let key = if words.is_empty() { "h.id" } else { "s.id" };
-        let conditions: String = (0..words.len()).map(|i| format!(" AND instr(s.body, ?{}) > 0", i + 3)).collect();
-        sql += &format!(" AND {key} < ?1{conditions} ORDER BY {key} DESC LIMIT ?2");
-
-        let values = [Value::from(before), Value::from(i64::from(limit) + 1)].into_iter();
-        let values = values.chain(words.into_iter().map(Value::from));
-        let mut statement = self.db.prepare_cached(&sql)?;
-        let found = statement.query_map(params_from_iter(values), |row| Ok(from_db(row)?.row))?;
-        let mut rows = found.collect::<rusqlite::Result<Vec<_>>>()?;
-        let more = rows.len() > limit as usize;
-        rows.truncate(limit as usize);
         Ok(Page { rows, more })
+    }
+
+    fn newest(&self, before: i64, filter: Filter, count: usize) -> Result<Vec<i64>> {
+        let mut query = self.db.prepare_cached(match filter {
+            Filter::All => "SELECT id FROM history WHERE hidden = 0 AND id < ?1 ORDER BY id DESC LIMIT ?2",
+            // Left alone, SQLite collects and sorts every failed row for each page.
+            Filter::Failed => {
+                "SELECT id FROM history INDEXED BY history_open
+                 WHERE hidden = 0 AND status IN ('failed', 'pending') AND id < ?1 ORDER BY id DESC LIMIT ?2"
+            }
+        })?;
+        let ids = query.query_map(params![before, count as i64], |row| row.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Reads the search texts from the newest back and stops when the page is full. No word index: those need
+    /// three letters or more, and here one letter has to be enough.
+    fn matching(&self, words: &[String], before: i64, filter: Filter, count: usize) -> Result<Vec<i64>> {
+        let mut query = self.db.prepare_cached(match filter {
+            Filter::All => "SELECT id, body FROM history_search WHERE id < ?1 ORDER BY id DESC",
+            Filter::Failed => {
+                "SELECT s.id, s.body FROM history h INDEXED BY history_open CROSS JOIN history_search s ON s.id = h.id
+                 WHERE h.hidden = 0 AND h.status IN ('failed', 'pending') AND h.id < ?1 ORDER BY h.id DESC"
+            }
+        })?;
+        let mut rows = query.query([before])?;
+        let mut ids = Vec::new();
+        while let Some(row) = rows.next()? {
+            let body = row.get_ref(1)?.as_str().unwrap_or_default();
+            if words.iter().all(|word| body.contains(word.as_str())) {
+                ids.push(row.get(0)?);
+                if ids.len() == count {
+                    break;
+                }
+            }
+        }
+        Ok(ids)
     }
 
     /// Rows whose speech is not text yet, oldest first.
@@ -174,7 +220,7 @@ impl History {
              UPDATE attempts SET error = NULL WHERE error IS NOT NULL AND job IN going;
              DELETE FROM history_text WHERE id IN going;
              DELETE FROM history_search WHERE id IN going;
-             UPDATE history SET hidden = 1, error = NULL, outcome = NULL, app = '', app_label = '',
+             UPDATE history SET hidden = 1, error = NULL, app = '', app_label = '',
                status = CASE status WHEN 'pending' THEN 'cancelled' ELSE status END WHERE id IN going;"
         ))?;
         tx.commit()?;
@@ -288,13 +334,15 @@ fn finite(value: f32) -> Option<f32> {
     value.is_finite().then_some(value)
 }
 
-fn is_delivered(row: &HistoryRow) -> bool {
-    row.status == RowStatus::Ok && matches!(row.outcome, Some(InsertOutcome::Verified | InsertOutcome::Sent))
+/// The text reached its place: the app, or the clipboard where the user wants it only there.
+pub(super) fn is_delivered(row: &HistoryRow) -> bool {
+    use InsertOutcome::{Delivered, Held, Sent, Verified};
+    row.status == RowStatus::Ok
+        && matches!(row.outcome, Some(Verified | Delivered | Sent | Held(HoldReason::CopyOnly)))
 }
 
 fn strip(row: &mut HistoryRow) {
     row.error = None;
-    row.outcome = None;
     row.app.clear();
     row.app_label.clear();
 }
@@ -417,7 +465,7 @@ mod tests {
             target: Some(target()),
             ..SaveRow::default()
         };
-        let row = history.merge(&start, 1_000.5, true).unwrap();
+        let row = history.merge(&start, 1_000.5, true).unwrap().unwrap();
         assert_eq!((row.ts, row.status, row.text), (1_000.5, RowStatus::Pending, None));
         history.merge(&SaveRow { id: 7, audio_secs: Some(4.5), ..SaveRow::default() }, 1_005.0, true).unwrap();
         let route = Route { engine: "gemini-live".into(), model: "m".into(), live: true, backup: false };
@@ -433,7 +481,7 @@ mod tests {
         let done = SaveRow { text: Some("بكره meeting.".into()), transcript: Some(transcript), ..save_ok(7, "") };
         history.merge(&done, 1_006.0, true).unwrap();
         let end = SaveRow { id: 7, outcome: Some(InsertOutcome::Verified), total_ms: Some(480.0), ..SaveRow::default() };
-        let returned = history.merge(&end, 1_007.0, true).unwrap();
+        let returned = history.merge(&end, 1_007.0, true).unwrap().unwrap();
 
         let row = History::open(&path).unwrap().get(7).unwrap().unwrap();
         assert_eq!(format!("{row:?}"), format!("{returned:?}"));
@@ -446,6 +494,28 @@ mod tests {
     }
 
     #[test]
+    fn a_correction_changes_the_text_and_the_search_but_not_the_literal_words() {
+        let mut history = filled();
+        let transcript = Transcript { literal: Some("امم ابعت الريبورت".into()), ..Transcript::default() };
+        history.merge(&SaveRow { transcript: Some(transcript), ..save_ok(7, "ابعت الريبورت") }, 9.0, true).unwrap();
+        let before = history.get(7).unwrap().unwrap();
+        history.correct(7, "ابعت الـ report دلوقتي").unwrap();
+        let row = history.get(7).unwrap().unwrap();
+        assert_eq!((row.text.as_deref(), row.words), (Some("ابعت الـ report دلوقتي"), 4));
+        assert_eq!(row.literal.as_deref(), Some("امم ابعت الريبورت"));
+        assert_eq!((row.ts, row.status, row.route), (before.ts, before.status, before.route));
+        assert_eq!((ids(&history, "الريبورت"), ids(&history, "report")), (vec![], vec![7]));
+        for blank in ["", " \n"] {
+            assert!(matches!(history.correct(7, blank), Err(Error::Invalid(_))));
+        }
+        history.delete(7).unwrap();
+        for gone in [7, 99] {
+            assert!(matches!(history.correct(gone, "x"), Err(Error::NotFound)));
+        }
+        assert!(ids(&history, "x").is_empty());
+    }
+
+    #[test]
     fn failures_keep_their_reason_until_a_retry_works_r16() {
         let mut history = History::open_in_memory().unwrap();
         for reason in [
@@ -455,20 +525,21 @@ mod tests {
             FailReason::NoSpeech,
         ] {
             let fail = SaveRow { id: 1, status: Some(RowStatus::Failed), error: Some(reason.clone()), ..SaveRow::default() };
-            assert_eq!(history.merge(&fail, 1.0, true).unwrap().error, Some(reason.clone()));
+            assert_eq!(history.merge(&fail, 1.0, true).unwrap().unwrap().error, Some(reason.clone()));
             assert_eq!(history.get(1).unwrap().unwrap().error, Some(reason));
         }
         let retry = SaveRow { id: 1, status: Some(RowStatus::Pending), ..SaveRow::default() };
-        assert_eq!(history.merge(&retry, 2.0, true).unwrap().error, None);
-        let row = history.merge(&save_ok(1, "تمام"), 3.0, true).unwrap();
+        assert_eq!(history.merge(&retry, 2.0, true).unwrap().unwrap().error, None);
+        let row = history.merge(&save_ok(1, "تمام"), 3.0, true).unwrap().unwrap();
         assert_eq!((row.status, row.error, row.ts), (RowStatus::Ok, None, 1.0));
     }
 
     #[test]
     fn every_outcome_and_kind_round_trips() {
         let mut history = History::open_in_memory().unwrap();
-        let outcomes = [InsertOutcome::Sent, InsertOutcome::Held(HoldReason::Elevated), InsertOutcome::Held(HoldReason::CopyOnly)];
-        for (i, outcome) in outcomes.into_iter().enumerate() {
+        let held = [HoldReason::Elevated, HoldReason::CopyOnly, HoldReason::UserMovedOn].map(InsertOutcome::Held);
+        let outcomes = [InsertOutcome::Sent, InsertOutcome::Delivered, InsertOutcome::Verified].into_iter().chain(held);
+        for (i, outcome) in outcomes.enumerate() {
             let id = i as JobId + 1;
             let save = SaveRow { outcome: Some(outcome.clone()), kind: Some(JobKind::EditSelection), ..save_ok(id, "x") };
             history.merge(&save, 1.0, true).unwrap();
@@ -482,19 +553,19 @@ mod tests {
         let mut history = History::open_in_memory().unwrap();
         let transcript = Transcript { text: "كلام خام".into(), ..Transcript::default() };
         let row = history.merge(&SaveRow { id: 1, transcript: Some(transcript.clone()), ..SaveRow::default() }, 1.0, true);
-        assert_eq!(row.unwrap().text.as_deref(), Some("كلام خام"));
+        assert_eq!(row.unwrap().unwrap().text.as_deref(), Some("كلام خام"));
         history.merge(&save_ok(1, "كلام نهائي"), 1.0, true).unwrap();
         let late = SaveRow { id: 1, transcript: Some(transcript), ..SaveRow::default() };
-        assert_eq!(history.merge(&late, 1.0, true).unwrap().text.as_deref(), Some("كلام نهائي"));
+        assert_eq!(history.merge(&late, 1.0, true).unwrap().unwrap().text.as_deref(), Some("كلام نهائي"));
     }
 
     #[test]
     fn strange_numbers_and_ids_are_harmless() {
         let mut history = History::open_in_memory().unwrap();
         let odd = SaveRow { audio_secs: Some(f32::NAN), total_ms: Some(f32::INFINITY), ..save_ok(1, "a") };
-        let row = history.merge(&odd, 1.0, true).unwrap();
+        let row = history.merge(&odd, 1.0, true).unwrap().unwrap();
         assert_eq!((row.audio_secs, row.total_ms), (0.0, None));
-        assert_eq!(history.merge(&SaveRow { audio_secs: Some(-3.0), ..save_ok(1, "a") }, 1.0, true).unwrap().audio_secs, 0.0);
+        assert_eq!(history.merge(&SaveRow { audio_secs: Some(-3.0), ..save_ok(1, "a") }, 1.0, true).unwrap().unwrap().audio_secs, 0.0);
         for id in [u64::MAX, 1 << 53, i64::MAX as u64 + 1] {
             assert!(matches!(history.merge(&save_ok(id, "a"), 1.0, true), Err(Error::Invalid(_))));
             assert!(history.delete(id).is_err());
@@ -602,9 +673,18 @@ mod tests {
         ] {
             history.merge(&SaveRow { id, status: Some(status), ..SaveRow::default() }, 1.0, true).unwrap();
         }
-        let failed = ListQuery { filter: Filter::Failed, ..ListQuery::default() };
-        let rows = history.list(&failed).unwrap().rows;
-        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [11, 10]);
+        history.merge(&SaveRow { text: Some("half a report".into()), id: 10, ..SaveRow::default() }, 1.0, true).unwrap();
+        for (search, before, expected) in [
+            ("", None, vec![11, 10]),
+            ("", Some(11), vec![10]),
+            ("REPORT", None, vec![10]),
+            ("report", Some(10), vec![]),
+            ("meeting", None, vec![]),
+        ] {
+            let query = ListQuery { search: search.into(), before, filter: Filter::Failed, ..ListQuery::default() };
+            let rows = history.list(&query).unwrap().rows;
+            assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), expected, "{search} {before:?}");
+        }
         assert_eq!(history.pending().unwrap(), [11]);
         assert_eq!(ids(&history, "").len(), 10, "nothing is hidden from the full list (R16, R17)");
     }
@@ -659,7 +739,8 @@ mod tests {
         let mut history = History::open_in_memory().unwrap();
         history.merge(&SaveRow { id: 1, status: Some(RowStatus::Pending), ..SaveRow::default() }, 1.0, true).unwrap();
         history.delete(1).unwrap();
-        history.merge(&SaveRow { target: Some(target()), ..save_ok(1, "سر") }, 2.0, true).unwrap();
+        let late = SaveRow { target: Some(target()), ..save_ok(1, "سر") };
+        assert!(history.merge(&late, 2.0, true).unwrap().is_none(), "or the page would show it again");
         assert!(history.get(1).unwrap().is_none());
         assert!(history.is_removed(1).unwrap());
         assert!(ids(&history, "").is_empty() && ids(&history, "سر").is_empty());
@@ -674,7 +755,7 @@ mod tests {
         history.merge(&SaveRow { id: 2, status: Some(RowStatus::Pending), ..SaveRow::default() }, 2.0, false).unwrap();
         let transcript = Transcript { literal: Some("Literal secret".into()), ..Transcript::default() };
         let done = SaveRow { transcript: Some(transcript), ..save_ok(2, "Spoken secret") };
-        let row = history.merge(&done, 3.0, false).unwrap();
+        let row = history.merge(&done, 3.0, false).unwrap().unwrap();
         assert_eq!((row.text, row.literal, row.words), (None, None, 2));
         assert_eq!(ids(&history, ""), [2, 1], "still listed: the text is not in the app yet");
         assert_eq!(history.finished_without_text().unwrap(), [2]);
@@ -683,8 +764,18 @@ mod tests {
         assert_eq!(ids(&history, ""), [1]);
         assert!(!contains_bytes(dir.path(), "secret") && contains_bytes(dir.path(), "saved"));
         assert_eq!(history.stats_home(4.0, &|_| 0).unwrap().total.dictations, 2);
+        for (id, outcome, stays) in [
+            (3, InsertOutcome::Verified, false),
+            (4, InsertOutcome::Delivered, false),
+            (5, InsertOutcome::Held(HoldReason::CopyOnly), false),
+            (6, InsertOutcome::Held(HoldReason::TargetGone), true),
+        ] {
+            history.merge(&SaveRow { outcome: Some(outcome.clone()), ..save_ok(id, "secret") }, 4.0, false).unwrap();
+            assert_eq!(history.get(id).unwrap().is_some(), stays, "{outcome:?}");
+        }
+        assert!(!contains_bytes(dir.path(), "secret"));
         // Turning the switch off does not eat what was saved before.
-        let retry = history.merge(&save_ok(1, "محفوظ جديد"), 5.0, false).unwrap();
+        let retry = history.merge(&save_ok(1, "محفوظ جديد"), 5.0, false).unwrap().unwrap();
         assert_eq!(retry.text.as_deref(), Some("محفوظ جديد"));
     }
 
@@ -697,19 +788,14 @@ mod tests {
             steps.map(|step| step.unwrap()).collect::<Vec<_>>().join("; ")
         };
         for (sql, index) in [
-            ("SELECT id FROM history h WHERE h.hidden = 0 AND h.id < 9 ORDER BY h.id DESC LIMIT 5", "history_visible"),
-            (
-                "SELECT id, ts FROM history h WHERE h.hidden = 0 AND h.status IN ('failed', 'pending') AND h.id < 9
-                 ORDER BY h.id DESC LIMIT 5",
-                "history_stats",
-            ),
+            ("SELECT id FROM history WHERE hidden = 0 AND id < 9 ORDER BY id DESC LIMIT 5", "history_visible"),
+            ("SELECT id, body FROM history_search WHERE id < 9 ORDER BY id DESC", "SEARCH history_search USING INTEGER"),
             ("SELECT sum(words), sum(audio_secs) FROM history WHERE status = 'ok' AND ts >= 1 AND ts < 2", "COVERING INDEX history_stats"),
-            ("SELECT id FROM history WHERE status = 'pending' AND hidden = 0 ORDER BY id", "history_stats"),
             ("SELECT id FROM attempts WHERE job = 1 AND status = 'sent' ORDER BY id DESC", "attempts_job"),
             ("SELECT model FROM attempts WHERE ts >= 1 GROUP BY model", "attempts_time"),
         ] {
             let steps = plan(sql);
-            assert!(steps.contains(index), "{sql}\n -> {steps}");
+            assert!(steps.contains(index) && !steps.contains("FOR ORDER BY"), "{sql}\n -> {steps}");
         }
     }
 }
