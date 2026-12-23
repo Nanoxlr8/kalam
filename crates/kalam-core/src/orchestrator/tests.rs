@@ -162,11 +162,11 @@ impl Rig {
     }
 
     fn newest(&self) -> JobId {
-        let ids = self.all.iter().filter_map(|e| match e {
+        let mut ids = self.all.iter().filter_map(|e| match e {
             Effect::PrepareInsert { id } => Some(*id),
             _ => None,
         });
-        ids.last().expect("a dictation was started")
+        ids.next_back().expect("a dictation was started")
     }
 
     /// Answers the look that the last step asked for.
@@ -306,6 +306,7 @@ fn name(effect: &Effect) -> &'static str {
         Effect::EngineRetry { .. } => "EngineRetry",
         Effect::Insert { .. } => "Insert",
         Effect::Replace { .. } => "Replace",
+        Effect::CancelInsert { .. } => "CancelInsert",
         Effect::CopyToClipboard { .. } => "CopyToClipboard",
         Effect::Save(_) => "Save",
         Effect::Pill(_) => "Pill",
@@ -707,6 +708,7 @@ fn an_insert_that_never_answers_ends_as_held_with_the_text() {
     let id = rig.speak();
     rig.answer(id, SENTENCE).wait(5100);
     assert_eq!((rig.pill.phase, rig.pill.preview.as_str()), (PillPhase::Held, SENTENCE));
+    assert_eq!(rig.count(|e| matches!(e, Effect::CancelInsert { .. })), 1, "it must not appear later by surprise");
     assert_eq!(rig.row(id).outcome, Some(InsertOutcome::Held(HoldReason::Error)));
     // The app was only busy: the text did land in the end.
     rig.wait(500).input(Input::Inserted { id, outcome: InsertOutcome::Verified, ms: 5600.0 });
@@ -714,6 +716,17 @@ fn an_insert_that_never_answers_ends_as_held_with_the_text() {
     assert_eq!(rig.row(id).outcome, Some(InsertOutcome::Verified));
     rig.wait(1700);
     rig.assert_at_rest();
+}
+
+#[test]
+fn a_text_that_arrives_after_all_is_not_typed_twice() {
+    let mut rig = Rig::new();
+    let id = rig.speak();
+    rig.answer(id, SENTENCE).wait(5100).click(PillButton::InsertHere);
+    rig.input(Input::Inserted { id, outcome: InsertOutcome::Delivered, ms: 5200.0 });
+    rig.wait(1000);
+    assert_eq!(rig.typed_texts().len(), 1);
+    assert_eq!(rig.row(id).outcome, Some(InsertOutcome::Delivered));
 }
 
 #[test]
@@ -806,6 +819,11 @@ fn a_microphone_that_cannot_open_says_so() {
     assert_eq!((rig.pill.phase, rig.pill.message.clone()), (PillPhase::Error, PillMessage::Fail(reason)));
     assert!(rig.did(|e| matches!(e, Effect::Sound(Sound::Error))));
     assert!(!rig.esc);
+    rig.click(PillButton::OpenWindow);
+    assert!(
+        rig.did(|e| matches!(e, Effect::OpenWindow { page } if page == "settings")),
+        "where the microphone is chosen"
+    );
     rig.wait(6100);
     rig.assert_at_rest();
 }
@@ -1436,8 +1454,8 @@ fn a_network_that_is_not_really_back_does_not_loop() {
 fn r48_a_used_up_quota_is_retried_when_an_engine_works_again() {
     let mut rig = Rig::new();
     let a = rig.speak();
-    rig.input(Input::TranscribeFailed { id: a, reason: FailReason::RateLimited(40) });
-    assert_eq!(rig.pill.message, PillMessage::Fail(FailReason::RateLimited(40)));
+    rig.input(Input::TranscribeFailed { id: a, reason: FailReason::RateLimited(30_000) });
+    assert_eq!(rig.pill.message, PillMessage::Fail(FailReason::RateLimited(30_000)));
     assert_eq!(rig.row(a).status, Some(RowStatus::Pending));
     rig.wait(60_000);
     let b = rig.speak();
@@ -1448,6 +1466,31 @@ fn r48_a_used_up_quota_is_retried_when_an_engine_works_again() {
     assert_eq!((rig.row(a).status, rig.row(a).text), (Some(RowStatus::Ok), Some(SENTENCE.into())));
     rig.input(Input::HotkeyDown(HotkeyId::PasteLast)).see(chat(), text_box());
     assert!(rig.typed_texts().last().is_some_and(|t| t.1 == SECOND), "and does not become 'the last text'");
+}
+
+#[test]
+fn r48_a_short_rate_limit_is_waited_out_a_few_times() {
+    let mut rig = Rig::new();
+    let id = rig.speak();
+    let limited = Input::TranscribeFailed { id, reason: FailReason::RateLimited(12) };
+    rig.input(limited.clone()).wait(11_900);
+    assert_eq!(rig.count(retries(id)), 0);
+    rig.wait(200);
+    assert_eq!(rig.count(retries(id)), 1);
+    rig.answer(id, SENTENCE);
+    assert_eq!(rig.typed_texts().len(), 1, "seconds later the user is still there");
+
+    let mut stubborn = Rig::new();
+    let id = stubborn.speak();
+    for _ in 0..10 {
+        stubborn.input(limited.clone()).wait(20_000);
+    }
+    assert_eq!(stubborn.count(retries(id)), 3, "then it waits for a better moment");
+    stubborn.assert_at_rest();
+    let mut whole_day = Rig::new();
+    whole_day.speak();
+    whole_day.input(Input::TranscribeFailed { id, reason: FailReason::RateLimited(30_000) }).wait(6100);
+    whole_day.assert_at_rest();
 }
 
 #[test]

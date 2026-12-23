@@ -125,6 +125,8 @@ pub(super) struct Job {
     pub busy_since: Now,
     /// When it first had to wait for the network or the quota.
     pub parked_at: Option<Now>,
+    /// How often it was sent again because a rate limit was over.
+    pub waits: u32,
     pub backup: bool,
     pub interim: String,
     /// The engine closed the job while the user was still talking.
@@ -162,6 +164,7 @@ impl Job {
             released_at: None,
             busy_since: now,
             parked_at: None,
+            waits: 0,
             backup: false,
             interim: String::new(),
             early: None,

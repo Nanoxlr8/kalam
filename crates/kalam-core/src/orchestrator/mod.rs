@@ -103,6 +103,9 @@ pub enum Effect {
     /// Take back `old`, which Kalam typed last at this place, and type `text` instead. If `old` is not right before the
     /// caret any more, change nothing and answer `Held(Error)`. Answered with `Inserted`.
     Replace { id: JobId, old: String, text: String, target: Target, field: Field, method: InsertMethod },
+    /// It took too long and the user was told that the text is held: do not type it any more. If it did arrive in the
+    /// meantime, still say so with `Inserted`.
+    CancelInsert { id: JobId },
     CopyToClipboard { text: String },
     /// Create or update the history row. The data worker merges the known fields.
     Save(Box<SaveRow>),
@@ -235,6 +238,8 @@ pub struct Orchestrator {
     last_words_from: JobId,
     /// Parked dictations are being sent.
     resend: bool,
+    /// When a rate limit is over and they can be sent again.
+    resend_at: Option<Now>,
     /// Messages, the newest last.
     cards: Vec<Card>,
     shown: Option<PillModel>,
@@ -260,6 +265,7 @@ impl Orchestrator {
             last_words: Words::default(),
             last_words_from: 0,
             resend: false,
+            resend_at: None,
             cards: vec![],
             shown: None,
             esc_grabbed: false,
@@ -348,11 +354,14 @@ impl Orchestrator {
     /// When something must happen even if no message ever arrives again. None = nothing is going on.
     fn next_deadline(&self) -> Option<Now> {
         let jobs = self.jobs.iter().filter_map(Job::deadline).min();
-        [jobs, self.typing_deadline(), self.card_deadline()].into_iter().flatten().min()
+        [jobs, self.typing_deadline(), self.card_deadline(), self.resend_at].into_iter().flatten().min()
     }
 
     fn run_deadlines(&mut self) {
         let now = self.now;
+        if self.resend_at.take_if(|due| *due <= now).is_some() {
+            self.resend = true;
+        }
         if self.typing_deadline().is_some_and(|due| due <= now) {
             self.on_typing_deadline();
         }

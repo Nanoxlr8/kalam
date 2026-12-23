@@ -369,7 +369,7 @@ impl World {
             Effect::EngineFinish { id, voiced_secs } => {
                 let track = self.known(id)?;
                 ensure!(track.begun && !track.finished, "{id} finished out of turn");
-                ensure!(voiced_secs >= 0.0, "{id}: {voiced_secs} s of speech");
+                ensure!(voiced_secs.is_finite() && !voiced_secs.is_sign_negative(), "{id}: {voiced_secs} s of speech");
                 (track.finished, track.asked) = (true, true);
                 self.engine_answers(id);
             }
@@ -379,6 +379,9 @@ impl World {
                 (track.asked, track.running, track.queued) = (true, true, false);
                 self.seen.insert("retry");
                 self.engine_answers(id);
+            }
+            Effect::CancelInsert { id } => {
+                ensure!(self.insert.is_some_and(|(insert, _)| insert == id), "{id} was not being typed");
             }
             Effect::EngineCancel { id } | Effect::EngineContext { id, .. } => {
                 self.known(id)?;
@@ -480,7 +483,8 @@ impl World {
         ensure!(self.ticking || pill.phase == PillPhase::Idle, "stuck in {:?} with no deadline", pill.phase);
         let unattended = self.jobs.values().any(|track| track.running && !track.queued);
         ensure!(self.ticking || !unattended, "a dictation runs without a deadline");
-        let busy = pill.phase != PillPhase::Idle || pill.queued > 0 || self.brain.typing.is_some();
+        let waiting = self.brain.typing.is_some() || self.brain.resend_at.is_some();
+        let busy = pill.phase != PillPhase::Idle || pill.queued > 0 || waiting;
         ensure!(!self.ticking || busy, "the clock runs for nothing");
         if pill.phase == PillPhase::Held {
             ensure!(!pill.preview.is_empty() && pill.buttons.contains(&PillButton::InsertHere), "held, but not usable");

@@ -296,17 +296,21 @@ impl Orchestrator {
         let silent = peak.is_some_and(|peak| nothing_heard(voiced_secs, peak)) && job.interim.trim().is_empty();
         let early = job.early.clone();
         job.start_working(now, false);
-        self.play(Sound::Stop);
         match early {
             _ if silent => {
                 self.out.push(Effect::EngineCancel { id });
                 self.nothing_said(id, peak == Some(0.0));
+                return;
             }
-            None => self.out.push(Effect::EngineFinish { id, voiced_secs }),
-            Some(reason @ (FailReason::NoApiKey | FailReason::BadApiKey)) => self.fail(id, reason),
+            Some(reason @ (FailReason::NoApiKey | FailReason::BadApiKey)) => {
+                self.fail(id, reason);
+                return;
+            }
             // The engine gave up while the user was talking. The clip is whole now, so it gets a second chance.
             Some(_) => self.ask_again(id),
+            None => self.out.push(Effect::EngineFinish { id, voiced_secs }),
         }
+        self.play(Sound::Stop);
     }
 
     pub(super) fn on_recording_deadline(&mut self, id: JobId) {

@@ -248,9 +248,18 @@ impl Orchestrator {
         } else if let Some(typing) = self.overdue.take_if(|typing| typing.id == id) {
             // It did arrive, only later than anyone would wait.
             if !matches!(outcome, InsertOutcome::Held(_)) {
+                self.drop_second_copy(&typing);
                 self.typed(typing, outcome, took_ms);
             }
         }
+    }
+
+    /// The user already clicked "insert here", and then the first try turned out to have worked.
+    fn drop_second_copy(&mut self, first: &Typing) {
+        let is_copy =
+            |typing: &Typing| typing.row.is_some() && typing.row == first.row && typing.stage != TypingStage::Sent;
+        self.errands.retain(|errand| !is_copy(errand));
+        self.typing.take_if(|typing| is_copy(typing));
     }
 
     pub(super) fn typing_deadline(&self) -> Option<Now> {
@@ -264,6 +273,7 @@ impl Orchestrator {
             self.shape_here(&mut typing);
             self.send(typing);
         } else {
+            self.out.push(Effect::CancelInsert { id: typing.id });
             self.overdue = Some(typing.clone());
             self.not_typed(typing, HoldReason::Error);
         }

@@ -96,7 +96,8 @@ impl Card {
 }
 
 pub(super) fn needs_settings(message: &PillMessage) -> bool {
-    matches!(message, PillMessage::Fail(FailReason::NoApiKey | FailReason::BadApiKey))
+    use FailReason::{BadApiKey, MicSilent, MicUnavailable, NoApiKey};
+    matches!(message, PillMessage::Fail(NoApiKey | BadApiKey | MicUnavailable(_) | MicSilent(_)))
 }
 
 /// What the pill is about right now.
