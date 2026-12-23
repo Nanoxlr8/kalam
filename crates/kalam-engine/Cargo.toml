@@ -17,3 +17,23 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "stream", "multipart", "system-proxy"] }
 base64 = "0.22"
+# Offline engine. ort-sys gives the C types only: nothing is linked, the library is loaded from the model folder.
+ort-sys = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-17", "disable-linking"] }
+libloading = "0.9"
+bzip2 = "0.6"
+miniz_oxide = "0.9"
+sha2 = "0.11"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects",
+  "Win32_System_SystemInformation", "Win32_System_Threading",
+]
+
+[[test]]
+name = "local"
+harness = false
