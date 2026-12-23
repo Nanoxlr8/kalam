@@ -224,7 +224,7 @@ impl Session {
         if let Some(range) = selection(element) {
             facts.has_caret = true;
             facts.caret_read_only = is_read_only(&range);
-            (field.before, field.after, field.selection) = around(&range);
+            (field.before, field.after, field.selection) = around(element, &range);
             field.caret = rectangle(&range);
         }
         field.state = field::classify(&facts);
@@ -233,7 +233,8 @@ impl Session {
 
     /// Up to `BEFORE` characters before the caret of the field `id`; None when another field has the focus or it does not say.
     pub fn text_before_caret(&self, id: &[i32]) -> Option<String> {
-        around(&selection(&self.focused_as(id)?)?).0
+        let element = self.focused_as(id)?;
+        around(&element, &selection(&element)?).0
     }
 
     fn focused_as(&self, id: &[i32]) -> Option<IUIAutomationElement> {
@@ -335,14 +336,22 @@ fn is_read_only(range: &IUIAutomationTextRange) -> Option<bool> {
 }
 
 /// `(before, after, selection)`, read in blocks: every call crosses processes.
-fn around(range: &IUIAutomationTextRange) -> (Option<String>, Option<String>, Option<String>) {
+fn around(element: &IUIAutomationElement, range: &IUIAutomationTextRange) -> (Option<String>, Option<String>, Option<String>) {
     // SAFETY: COM calls on live interfaces.
     unsafe {
+        let pattern = element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId);
+        let whole = pattern.and_then(|pattern| pattern.DocumentRange()).ok();
         // `near` is the edge of the selection the side starts at, `far` the end that moves away from it.
         let side = |near, far, distance: i32| -> windows::core::Result<String> {
             let side = range.Clone()?;
             side.MoveEndpointByRange(near, range, far)?;
             side.MoveEndpointByUnit(far, TextUnit_Character, distance)?;
+            // Browsers walk on into the rest of the page.
+            if let Some(whole) = &whole {
+                if side.CompareEndpoints(far, whole, far)?.signum() == distance.signum() {
+                    side.MoveEndpointByRange(far, whole, far)?;
+                }
+            }
             Ok(field::tidy(&text(side.GetText(4 * distance.abs()))))
         };
         let before = side(TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, -clamp(BEFORE)).ok();
