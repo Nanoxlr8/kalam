@@ -56,7 +56,15 @@ impl Studio {
     }
 
     /// On the way from one state to another, `after` seconds.
-    pub fn between(&mut self, from: &Pose, to: &Pose, after: f32, lang: &str, dark: bool, scale: f32) -> Result<Picture> {
+    pub fn between(
+        &mut self,
+        from: &Pose,
+        to: &Pose,
+        after: f32,
+        lang: &str,
+        dark: bool,
+        scale: f32,
+    ) -> Result<Picture> {
         let look = new_look(lang, dark);
         let mut scene = self.set_up(from, &look, to.from_top, scale)?;
         self.speak(&mut scene, from);

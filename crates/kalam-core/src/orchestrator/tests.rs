@@ -482,6 +482,17 @@ fn a_shortcut_during_a_hands_free_recording_does_not_end_it() {
 }
 
 #[test]
+fn a_shortcut_does_not_end_a_recording_whose_release_got_lost() {
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.talk(id, 4000).down().talk(id, 100).input(taken_back(HotkeyId::Dictate)).up();
+    assert_eq!(rig.count(wants_stop(id)), 0);
+    assert!(rig.pill.locked, "no key is down, so from now on it is hands-free");
+    rig.talk(id, 1000).down().up();
+    assert!(rig.did(wants_stop(id)));
+}
+
+#[test]
 fn a_shortcut_does_not_touch_older_dictations() {
     let mut rig = Rig::new();
     let (a, b) = (rig.speak(), rig.begin());

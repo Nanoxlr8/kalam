@@ -23,8 +23,6 @@ mod process;
 mod repair;
 mod segment;
 mod supervisor;
-#[cfg(test)]
-mod tune;
 mod wire;
 
 use crate::LocalModelState;

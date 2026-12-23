@@ -9,11 +9,11 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreatePopupMenu, DestroyMenu, EndMenu, GetClassNameW, GetWindowThreadProcessId, InsertMenuItemW,
-    PostMessageW, SetForegroundWindow, SetWindowsHookExW, TrackPopupMenuEx, UnhookWindowsHookEx, WindowFromPoint, HHOOK,
-    HMENU, KBDLLHOOKSTRUCT, MENUITEMINFOW, MENU_ITEM_STATE, MENU_ITEM_TYPE, MFS_CHECKED, MFS_DEFAULT, MFS_DISABLED,
-    MFT_RADIOCHECK, MFT_RIGHTORDER, MFT_SEPARATOR, MFT_STRING, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING,
-    MIIM_SUBMENU, MSLLHOOKSTRUCT, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NULL, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+    PostMessageW, SetForegroundWindow, SetWindowsHookExW, TrackPopupMenuEx, UnhookWindowsHookEx, WindowFromPoint,
+    HHOOK, HMENU, KBDLLHOOKSTRUCT, MENUITEMINFOW, MENU_ITEM_STATE, MENU_ITEM_TYPE, MFS_CHECKED, MFS_DEFAULT,
+    MFS_DISABLED, MFT_RADIOCHECK, MFT_RIGHTORDER, MFT_SEPARATOR, MFT_STRING, MIIM_FTYPE, MIIM_ID, MIIM_STATE,
+    MIIM_STRING, MIIM_SUBMENU, MSLLHOOKSTRUCT, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NULL, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 
 /// Class of every menu window in Windows.
@@ -301,7 +301,8 @@ mod tests {
     use crate::capture::Mic;
 
     fn look(lang: &str) -> TrayLook {
-        let mic = |id: &str, is_default| Mic { id: id.into(), name: format!("{id} & co"), is_default, bluetooth: false };
+        let mic =
+            |id: &str, is_default| Mic { id: id.into(), name: format!("{id} & co"), is_default, bluetooth: false };
         TrayLook {
             lang: lang.into(),
             hotkey: "f8".into(),
