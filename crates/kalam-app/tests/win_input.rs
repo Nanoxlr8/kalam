@@ -262,16 +262,17 @@ fn hotkeys_on_a_real_desktop() {
     tap(0x1B);
     rig.nothing(50);
 
-    println!("== ctrl+win+space, let go in the usual order");
-    rig.set("ctrl+win+space", "", "");
+    println!("== ctrl+win+space: {:?}", rig.input.check("ctrl+win+space", Dictate));
+    println!("== ctrl+shift+space, let go in the usual order");
+    rig.set("ctrl+shift+space", "", "");
     down(LCTRL);
-    down(LWIN);
+    down(LSHIFT);
     down(SPACE);
     assert!(matches!(rig.next(), InputEvent::Down(Dictate, _)));
     up(LCTRL);
     down(SPACE);
     pump(30);
-    up(LWIN);
+    up(LSHIFT);
     for _ in 0..5 {
         down(SPACE);
         pump(10);
@@ -281,6 +282,18 @@ fn hotkeys_on_a_real_desktop() {
     assert!(matches!(rig.next(), InputEvent::Up(Dictate, _)));
     tap(SPACE);
     assert_eq!(rig.text(), " ", "no space leaks while the key is held, and afterwards it types again");
+
+    println!("== win+f9 opens no Start menu");
+    rig.set("win+f9", "", "");
+    down(LWIN);
+    down(F9);
+    assert!(matches!(rig.next(), InputEvent::Down(Dictate, _)));
+    up(F9);
+    up(LWIN);
+    assert!(matches!(rig.next(), InputEvent::Up(Dictate, _)));
+    pump(700);
+    tap(0x43);
+    assert_eq!(rig.text(), "c", "the window still has the keyboard");
 
     println!("== alt+f9 opens no menu");
     rig.set("alt+f9", "", "");
