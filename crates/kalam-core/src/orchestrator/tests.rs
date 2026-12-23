@@ -396,6 +396,18 @@ fn p0_7_a_release_before_the_microphone_opened_still_stops_it() {
 }
 
 #[test]
+fn sound_proves_that_the_microphone_is_open() {
+    let mut rig = Rig::new();
+    rig.down();
+    let id = rig.newest();
+    // The message that says so got lost.
+    rig.talk(id, 1500);
+    assert_eq!(rig.pill.phase, PillPhase::Listening);
+    rig.up().end_capture(id);
+    assert!(rig.did(|e| matches!(e, Effect::EngineFinish { .. })));
+}
+
+#[test]
 fn repeats_of_a_held_key_do_nothing() {
     let mut rig = Rig::new();
     let id = rig.begin();
@@ -719,6 +731,35 @@ fn an_insert_that_never_answers_ends_as_held_with_the_text() {
 }
 
 #[test]
+fn a_slow_insert_is_not_transcribed_again() {
+    let mut rig = Rig::new();
+    let id = rig.speak();
+    rig.wait(3500).input(Input::Transcribed { id, result: transcript(SENTENCE) });
+    rig.wait(4500).input(Input::Inserted { id, outcome: InsertOutcome::Delivered, ms: 4500.0 });
+    assert_eq!(rig.count(|e| matches!(e, Effect::EngineFinish { .. })), 1);
+    assert_eq!((rig.pill.phase, rig.row(id).status), (PillPhase::Done, Some(RowStatus::Ok)));
+}
+
+#[test]
+fn typing_and_retrying_the_same_dictation_do_not_disturb_each_other() {
+    let retry = |id| Input::RetryRow { id, kind: JobKind::Dictate(Mode::Smart) };
+    // The first insert answers very late, in the middle of the retry.
+    let mut late = Rig::new();
+    let id = late.speak();
+    late.answer(id, SENTENCE).wait(5100).input(retry(id));
+    late.input(Input::Inserted { id, outcome: InsertOutcome::Verified, ms: 5100.0 }).answer(id, SECOND);
+    assert_eq!((late.row(id).status, late.row(id).text), (Some(RowStatus::Ok), Some(SECOND.into())));
+
+    // "Insert here" gives up in the middle of the retry.
+    let mut held = Rig::new();
+    let id = held.begin_in(chat(), Field { state: FieldState::NotText, ..Field::default() });
+    held.talk(id, 900).up().end_capture(id).answer(id, SENTENCE);
+    held.click(PillButton::InsertHere).see(chat(), text_box()).input(retry(id)).wait(5100);
+    held.answer(id, SECOND);
+    assert_eq!((held.row(id).status, held.row(id).text), (Some(RowStatus::Ok), Some(SECOND.into())));
+}
+
+#[test]
 fn a_text_that_arrives_after_all_is_not_typed_twice() {
     let mut rig = Rig::new();
     let id = rig.speak();
@@ -915,7 +956,8 @@ fn a_look_that_sees_less_does_not_erase_what_was_known() {
         (text_box(), chat(), Field::default(), Some(11)),
         (text_box(), nothing_focused, Field::default(), Some(11)),
         (text_box(), own, Field::default(), Some(11)),
-        (password, chat(), Field::default(), None),
+        (password.clone(), chat(), Field::default(), None),
+        (password, chat(), Field { runtime_id: vec![8], ..Field::default() }, Some(11)),
     ] {
         let mut rig = Rig::new();
         let id = rig.begin_in(chat(), first.clone());
@@ -1349,6 +1391,25 @@ fn r36_a_second_wrong_answer_leaves_the_live_words_for_the_user() {
     assert_eq!(rig.typed_texts().last().map(|t| t.1.clone()), Some(SENTENCE.into()));
 }
 
+/// `check_output` finds these strange: nobody spoke for long enough to say so many words.
+const TOO_MUCH: &str =
+    "أكيد يا فندم، أنا جاهز أساعدك في كل اللي تحتاجه النهارده وبكرة وبعده كمان إن شاء الله من غير أي تأخير خالص";
+
+#[test]
+fn two_answers_with_the_same_words_are_believed() {
+    let mut rig = Rig::new();
+    let id = rig.begin();
+    rig.talk(id, 600).up();
+    rig.input(Input::CaptureEnded { id, voiced_secs: 0.5, total_secs: 0.8, peak: 0.3 });
+    rig.answer(id, TOO_MUCH);
+    if rig.typed_texts().is_empty() {
+        assert!(rig.did(retries(id)));
+        rig.answer(id, &format!("{TOO_MUCH}."));
+    }
+    assert_eq!(rig.typed_texts().len(), 1);
+    assert_eq!(rig.row(id).status, Some(RowStatus::Ok));
+}
+
 #[test]
 fn an_engine_that_gives_up_while_the_user_talks_gets_the_whole_clip_later() {
     let mut rig = Rig::new();
@@ -1512,6 +1573,23 @@ fn r15_rows_left_by_a_crash_are_finished_quietly() {
     rig.assert_at_rest();
     rig.input(Input::HotkeyDown(HotkeyId::Dictate));
     assert_eq!(rig.newest(), 100);
+}
+
+#[test]
+fn a_long_recording_from_the_history_gets_time_and_a_fair_look() {
+    let mut rig = Rig::new();
+    rig.input(Input::RetryRow { id: 41, kind: JobKind::Dictate(Mode::Smart) }).wait(100_000);
+    let long = "النهارده راجعنا الحسابات مع العميل واتفقنا على ميعاد التسليم الجديد، وبعدين كلمت أحمد عشان يبعت \
+        الـ invoice بتاع شهر نوفمبر قبل ما المكتب يقفل. منى قالت إن البنك طلب ورق زيادة، فلازم نجهز صورة السجل التجاري \
+        والبطاقة الضريبية ونبعتهم بكرة الصبح. وآخر حاجة، فكرني أراجع الـ trial balance مع الفريق يوم الأحد.";
+    assert_eq!(rig.row(41).status, Some(RowStatus::Pending), "twenty minutes of speech take their time");
+    rig.answer(41, long);
+    assert_eq!((rig.row(41).status, rig.row(41).error), (Some(RowStatus::Ok), None));
+    assert_eq!(rig.count(retries(41)), 1, "nobody knows how long the speech was, so length proves nothing");
+
+    let mut silent = Rig::new();
+    silent.input(Input::RetryRow { id: 41, kind: JobKind::Dictate(Mode::Smart) }).answer(41, "");
+    assert_eq!(silent.row(41).status, Some(RowStatus::Empty));
 }
 
 #[test]

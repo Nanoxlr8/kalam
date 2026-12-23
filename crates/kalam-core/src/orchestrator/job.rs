@@ -33,6 +33,8 @@ pub(super) const WARN_BEFORE: Duration = ms(60_000);
 const WORKING: Duration = ms(4000);
 const WORKING_WITH_BACKUP: Duration = ms(10_000);
 const WORKING_MAX: Duration = ms(30_000);
+/// The same for a clip from the history, which nobody is waiting for.
+const BACKGROUND_MAX: Duration = ms(120_000);
 /// Rewrite and voice edits need a second pass over the text.
 const SECOND_PASS: Duration = ms(2000);
 /// Extra patience per second of audio.
@@ -106,7 +108,8 @@ pub(super) struct Job {
     pub last_level_at: Now,
     pub last_voice_at: Option<Now>,
     pub mic_alive: bool,
-    /// Speech and length: our own estimate while recording, then the exact numbers of the capture worker.
+    /// Speech and length: our own estimate while recording, then the exact numbers of the capture worker. For a
+    /// recording from the history nobody knows the speech (negative) nor the length (zero).
     pub voiced_secs: f32,
     pub total_secs: f32,
 
@@ -224,7 +227,10 @@ impl Job {
         }
         // The app did not answer this time. What it said before still holds, above all "this is a password".
         let knows_nothing = field.state == FieldState::Unknown && field.before.is_none() && field.selection.is_none();
-        if !(knows_nothing && same_window && before.focus_hwnd == target.focus_hwnd) {
+        let same_control = same_window
+            && before.focus_hwnd == target.focus_hwnd
+            && (field.runtime_id.is_empty() || field.runtime_id == self.field.runtime_id);
+        if !(knows_nothing && same_control) {
             self.field = field;
         }
         self.target = Some(target);
@@ -265,23 +271,35 @@ impl Job {
 
     /// How long the engine may take. `whole_clip`: it gets the audio at once instead of having listened live.
     pub fn patience(&self, whole_clip: bool) -> Duration {
+        if self.has_audio() && self.total_secs == 0.0 {
+            // An old recording of unknown length.
+            return self.longest();
+        }
         let base = if whole_clip || self.backup { WORKING_WITH_BACKUP } else { WORKING };
         let second_pass = match self.kind {
             JobKind::Dictate(Mode::Rewrite) | JobKind::EditSelection => SECOND_PASS,
             JobKind::Dictate(_) => Duration::ZERO,
         };
         let scaled = Duration::from_secs_f32((self.total_secs * PER_AUDIO_SECOND).clamp(0.0, 30.0));
-        (base + second_pass + scaled).min(WORKING_MAX)
+        (base + second_pass + scaled).min(self.longest())
+    }
+
+    fn longest(&self) -> Duration {
+        if self.is_foreground() {
+            WORKING_MAX
+        } else {
+            BACKGROUND_MAX
+        }
     }
 
     pub fn start_working(&mut self, now: Now, whole_clip: bool) {
         self.stage = Stage::Working;
-        self.until = (now + self.patience(whole_clip)).min(self.busy_since + WORKING_MAX);
+        self.until = (now + self.patience(whole_clip)).min(self.busy_since + self.longest());
     }
 
     /// The engine showed a sign of life: wait a little longer, but never beyond the overall limit.
     pub fn extend(&mut self, now: Now, by: Duration) {
-        self.until = self.until.max(now + by).min(self.busy_since + WORKING_MAX);
+        self.until = self.until.max(now + by).min(self.busy_since + self.longest());
     }
 
     pub fn deadline(&self) -> Option<Now> {
