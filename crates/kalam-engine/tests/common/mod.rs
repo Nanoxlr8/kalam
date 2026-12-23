@@ -74,7 +74,10 @@ impl Rig {
         let engine = Engine::spawn_with(config, tuning, local, move |event| {
             let _ = sender.send((Instant::now(), event));
         });
-        Rig { engine, mock, events, log: RefCell::default() }
+        let rig = Rig { engine, mock, events, log: RefCell::default() };
+        // On Linux the first start reads all certificates, which must not count as somebody's latency.
+        rig.wait_for(ms(20_000), |e| matches!(e, EngineEvent::Health(_)).then_some(())).unwrap();
+        rig
     }
 
     pub fn begin(&self, id: JobId, kind: JobKind) {

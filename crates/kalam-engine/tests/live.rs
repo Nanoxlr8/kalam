@@ -85,12 +85,13 @@ fn the_spare_socket_saves_the_dial() {
 
 #[test]
 fn the_spare_is_renewed_and_given_up_when_nobody_dictates() {
-    let tuning = Tuning { spare_age: ms(150), spare_idle: ms(700), ..tuning() };
+    let tuning = Tuning { spare_age: ms(150), spare_idle: ms(1_000), ..tuning() };
     let rig = Rig::with(&["gemini"], tuning, None, |_| {});
     std::thread::sleep(ms(550));
-    assert!((3..=4).contains(&rig.mock.dialled()), "{}", rig.mock.dialled());
+    assert!((2..=4).contains(&rig.mock.dialled()), "{}", rig.mock.dialled());
     assert_eq!(rig.mock.open_live_sockets(), 1);
-    std::thread::sleep(ms(500));
+    rig.wait_until(ms(2_000), "the spare to be given up", |r| r.mock.open_live_sockets() == 0);
+    std::thread::sleep(ms(100));
     let dialled = rig.mock.dialled();
     assert_eq!(rig.mock.open_live_sockets(), 0);
     std::thread::sleep(ms(400));
