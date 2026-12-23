@@ -18,13 +18,19 @@ function Check([string]$what, [scriptblock]$test, [int]$seconds = 15) {
     $script:failed += $what
 }
 function Kalam { Get-Process Kalam -ErrorAction SilentlyContinue | Where-Object Path -eq $exe }
+# Into a file and into the log, so that it can be looked at without downloading anything.
 function Shot([string]$name) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-    $canvas = [System.Drawing.Graphics]::FromImage($picture)
-    $canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-    $picture.Save("$Shots\$name.png")
+    [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $file = Join-Path (Resolve-Path $Shots) "$name.jpg"
+    $picture.Save($file, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+    $parts = [Math]::Ceiling($text.Length / 8000)
+    for ($i = 0; $i -lt $parts; $i++) {
+        Write-Host "@@IMG $name.jpg $i $parts $($text.Substring($i * 8000, [Math]::Min(8000, $text.Length - $i * 8000)))"
+    }
 }
 
 Start-Process $Setup "/S" -Wait
