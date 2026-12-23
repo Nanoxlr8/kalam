@@ -6,6 +6,8 @@
 mod devices;
 mod recorder;
 mod sounds;
+#[cfg(feature = "rig")]
+mod tape;
 mod tone;
 mod wasapi;
 
@@ -15,6 +17,10 @@ use recorder::Recorder;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
+#[cfg(feature = "rig")]
+use tape::Driver;
+#[cfg(not(feature = "rig"))]
+use wasapi::Driver;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Mic {
@@ -179,7 +185,7 @@ fn run(
 ) {
     let devices = devices::Watcher::spawn(mailbox.clone());
     let sounds = sounds::Player::spawn();
-    let mut recorder = Recorder::new(wasapi::Driver::new(mailbox.clone()), &mut on_event, choice);
+    let mut recorder = Recorder::new(Driver::new(mailbox.clone()), &mut on_event, choice);
     loop {
         let message = match recorder.deadline() {
             None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),

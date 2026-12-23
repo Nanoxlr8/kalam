@@ -77,15 +77,12 @@ impl App {
                 self.feed(Input::Level { id, level, voiced });
             }
             CaptureEvent::Ended { id, voiced_secs, total_secs, peak } => {
-                self.disk.run(move |store| {
-                    if let Err(error) = store.audio.finish(id) {
-                        log!("recording {id}: {error}");
-                    }
-                });
+                self.disk.end_recording(id);
                 self.feed(Input::CaptureEnded { id, voiced_secs, total_secs, peak });
             }
             CaptureEvent::Failed { id, reason } => {
                 log!("microphone: {reason:?}");
+                self.disk.end_recording(id);
                 self.feed(Input::CaptureFailed { id, reason });
             }
             CaptureEvent::Lost { id } => {

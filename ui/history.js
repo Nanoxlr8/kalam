@@ -556,6 +556,7 @@
       if (!list.count) { load(); return; }
       list.prepend(row);
     });
+    ctx.on('removed', ({ id }) => { list.remove(id); if (!list.count) load(); });
     load();
 
     return [

@@ -11,9 +11,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreatePopupMenu, DestroyMenu, EndMenu, GetClassNameW, GetWindowThreadProcessId, InsertMenuItemW,
     PostMessageW, SetForegroundWindow, SetWindowsHookExW, TrackPopupMenuEx, UnhookWindowsHookEx, WindowFromPoint,
     HHOOK, HMENU, KBDLLHOOKSTRUCT, MENUITEMINFOW, MENU_ITEM_STATE, MENU_ITEM_TYPE, MFS_CHECKED, MFS_DEFAULT,
-    MFS_DISABLED, MFT_RADIOCHECK, MFT_RIGHTORDER, MFT_SEPARATOR, MFT_STRING, MIIM_FTYPE, MIIM_ID, MIIM_STATE,
-    MIIM_STRING, MIIM_SUBMENU, MSLLHOOKSTRUCT, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NULL, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+    MFS_DISABLED, MFT_RADIOCHECK, MFT_SEPARATOR, MFT_STRING, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING,
+    MIIM_SUBMENU, MSLLHOOKSTRUCT, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NULL, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 
 /// Class of every menu window in Windows.
@@ -42,7 +42,6 @@ struct Mark {
 struct Builder {
     /// What each item means; its number in the menu is one more than its index here.
     commands: Vec<TrayCommand>,
-    rtl: bool,
 }
 
 /// Shows the menu at a pixel of the screen until the user has decided.
@@ -74,7 +73,7 @@ pub fn ask(owner: HWND, look: &TrayLook, (x, y): (i32, i32), keep_focus: bool) -
 
 fn build(look: &TrayLook) -> Result<(Menu, Vec<TrayCommand>)> {
     let lang = Lang::from_setting(&look.lang);
-    let mut b = Builder { commands: vec![], rtl: lang.is_rtl() };
+    let mut b = Builder { commands: vec![] };
     let with_key = |text: &str, key: &str| if key.is_empty() { text.to_string() } else { format!("{text}\t{key}") };
     let tick = |on| Mark { on, ..Default::default() };
     let radio = |on| Mark { on, radio: true, ..Default::default() };
@@ -171,7 +170,7 @@ impl Builder {
         let item = MENUITEMINFOW {
             cbSize: size_of::<MENUITEMINFOW>() as u32,
             fMask: mask,
-            fType: if self.rtl { kind | MFT_RIGHTORDER } else { kind },
+            fType: kind,
             fState: state,
             wID: id,
             hSubMenu: submenu.unwrap_or_default(),
@@ -330,7 +329,7 @@ mod tests {
 
     #[test]
     fn microphones_show_the_default_and_the_missing_one() {
-        let mut b = Builder { commands: vec![], rtl: false };
+        let mut b = Builder { commands: vec![] };
         let menu = b.microphones(&look("en"), Lang::En).unwrap();
         let expected = ["Windows default: a && co", "a && co", "b && co", "Headset (not connected)"];
         assert_eq!(texts(menu.handle), expected);

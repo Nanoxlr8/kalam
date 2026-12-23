@@ -14,21 +14,20 @@ impl App {
     pub(super) fn carry_out(&mut self, effect: Effect) {
         match effect {
             Effect::StartCapture { id } => {
-                self.disk.run(move |store| {
-                    if let Err(error) = store.audio.start(id) {
-                        log!("recording {id}: {error}");
-                    }
-                });
+                self.disk.start_recording(id);
                 self.capture.start(id);
             }
             Effect::StopCapture { id, tail } => self.capture.stop(id, tail),
-            Effect::AbortCapture { id } => self.capture.abort(id),
+            Effect::AbortCapture { id } => {
+                self.capture.abort(id);
+                self.disk.end_recording(id);
+            }
             Effect::Discard { id } => {
                 self.voiced.remove(&id);
-                self.disk.run(move |store| {
-                    if let Err(error) = store.delete(id) {
-                        log!("recording {id} not removed: {error}");
-                    }
+                let page = self.page.clone();
+                self.disk.run(move |store| match store.delete(id) {
+                    Ok(()) => page.event("removed", json!({ "id": id })),
+                    Err(error) => log!("recording {id} not removed: {error}"),
                 });
             }
             Effect::ReadContext { id, selection } => self.context.read(id, self.read_options(selection)),

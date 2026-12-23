@@ -7,6 +7,8 @@ pub mod input;
 pub mod insert;
 pub mod os;
 pub mod pill;
+#[cfg(feature = "rig")]
+mod rig;
 pub mod shell;
 pub mod tray;
 pub mod window;
