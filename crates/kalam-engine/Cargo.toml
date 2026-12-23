@@ -6,7 +6,7 @@ publish.workspace = true
 description = "Kalam speech engines: live streaming, backups, and the router that races them"
 
 [features]
-mock = []            # local servers that imitate the real APIs, for tests and benchmarks
+mock = ["tokio/rt-multi-thread"]   # local servers that imitate the real APIs, for tests and benchmarks
 
 [dependencies]
 kalam-core.workspace = true
@@ -15,7 +15,11 @@ serde_json.workspace = true
 tokio.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
+native-tls = "0.2"
+tokio-native-tls = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "stream", "multipart", "system-proxy"] }
+hyper-util = { version = "0.1", default-features = false, features = ["client-proxy", "client-proxy-system"] }
+http = "1"
 base64 = "0.22"
 # Offline engine. ort-sys gives the C types only: nothing is linked, the library is loaded from the model folder.
 ort-sys = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-17", "disable-linking"] }
@@ -37,3 +41,15 @@ features = [
 [[test]]
 name = "local"
 harness = false
+
+[[test]]
+name = "live"
+required-features = ["mock"]
+
+[[test]]
+name = "router"
+required-features = ["mock"]
+
+[[test]]
+name = "endurance"
+required-features = ["mock"]
