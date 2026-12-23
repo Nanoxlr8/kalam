@@ -12,9 +12,12 @@ pub struct Served {
 }
 
 pub fn serve(uri: &str) -> Served {
-    let path = uri.strip_prefix(ORIGIN).unwrap_or("?");
-    let name = path.split(['?', '#']).next().unwrap_or_default();
-    let name = if name.is_empty() { "index.html" } else { name };
+    let path = uri.strip_prefix(ORIGIN).map(|path| path.split(['?', '#']).next().unwrap_or_default());
+    let name = match path {
+        Some("") => "index.html",
+        Some(name) => name,
+        None => "",
+    };
     match FILES.iter().find(|(file, _)| *file == name) {
         Some((_, body)) => Served { status: 200, mime: mime(name), body },
         None => Served { status: 404, mime: "text/plain", body: b"" },

@@ -145,7 +145,7 @@ pub enum LocalModelState {
 
 /// Entry point of the offline helper process (`Kalam.exe --local-engine`). Returns the exit code.
 pub fn local_helper_main() -> i32 {
-    0
+    local::helper_main()
 }
 
 /// Cheap to clone, callable from any thread, never blocks. The engine stops when the last one is dropped.
@@ -157,10 +157,17 @@ pub struct Engine {
 
 impl Engine {
     pub fn spawn(config: EngineConfig, on_event: impl Fn(EngineEvent) + Send + Sync + 'static) -> Engine {
-        Engine::spawn_with(config, Tuning::default(), None, on_event)
+        let on_event = Arc::new(on_event);
+        let tell = on_event.clone();
+        let local = local::LocalHandle::new(
+            local::LocalConfig::new(&config.local_dir, config.endpoints.downloads_https.as_str()),
+            move |state| tell(EngineEvent::LocalModel(state)),
+        );
+        on_event(EngineEvent::LocalModel(local::LocalEngine::state(&local)));
+        Engine::spawn_with(config, Tuning::default(), Some(Arc::new(local)), move |event| on_event(event))
     }
 
-    /// With other timings, or another offline engine than the built-in one.
+    /// With other timings, and any offline engine or none.
     pub fn spawn_with(
         config: EngineConfig,
         tuning: Tuning,

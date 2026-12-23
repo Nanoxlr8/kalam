@@ -26,7 +26,7 @@ pub const CHECK: &str = "--keep-alive";
 const TASK: &str = "Kalam keep-alive";
 const PATIENCE_MS: u32 = 10_000;
 
-/// Written by Quit.
+/// Written by Quit and by `Kalam.exe --quit`.
 fn note(local: &Path) -> PathBuf {
     local.join("quit")
 }

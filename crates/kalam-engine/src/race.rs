@@ -28,6 +28,8 @@ pub(crate) struct Job {
     pub prompt: RefCell<Rc<str>>,
     /// Retry: the recording existed before the job did.
     pub whole_clip: bool,
+    /// Models whose answer to this recording was not good enough the last time.
+    pub answered_before: Vec<String>,
     /// The words of every piece so far, for the preview.
     pub words: RefCell<Vec<String>>,
     pub told_backup: Cell<bool>,
@@ -66,7 +68,7 @@ impl Job {
     pub fn plan(&self) -> Plan {
         let mut plan = plan(&self.cx, &self.config, self.kind.get(), self.source_text.as_deref(), self.whole_clip);
         // Asked again about the same recording: somebody else first.
-        plan.ready.sort_by_key(|c| self.cx.has_answered(self.id, &c.model));
+        plan.ready.sort_by_key(|c| self.answered_before.contains(&c.model));
         plan
     }
 }

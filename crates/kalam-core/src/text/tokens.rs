@@ -8,23 +8,23 @@ pub(super) type Span = Range<usize>;
 /// Byte ranges of the words, left to right. An apostrophe between two letters belongs to the word ("don't").
 pub(super) fn word_spans(text: &str) -> Vec<Span> {
     let mut spans = Vec::with_capacity(text.len() / 6 + 1);
-    let mut chars = text.char_indices().peekable();
-    while let Some((start, c)) = chars.next() {
-        if !starts_word(c) {
-            continue;
-        }
-        let mut end = start + c.len_utf8();
-        while let Some(&(at, c)) = chars.peek() {
-            let inside = continues_word(c)
-                || (is_apostrophe(c) && text[at + c.len_utf8()..].starts_with(is_latin_letter));
-            if !inside {
-                break;
+    let mut word = None;
+    for (at, c) in text.char_indices() {
+        match word {
+            None if starts_word(c) => word = Some(at),
+            Some(start) => {
+                let inside = continues_word(c)
+                    || (is_apostrophe(c) && text[at + c.len_utf8()..].starts_with(is_latin_letter));
+                // What cannot continue a word cannot start one either.
+                if !inside {
+                    spans.push(start..at);
+                    word = None;
+                }
             }
-            end = at + c.len_utf8();
-            chars.next();
+            None => {}
         }
-        spans.push(start..end);
     }
+    spans.extend(word.map(|start| start..text.len()));
     spans
 }
 

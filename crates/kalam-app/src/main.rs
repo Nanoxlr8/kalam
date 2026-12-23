@@ -8,11 +8,13 @@ fn main() {
     if option == "--local-engine" {
         std::process::exit(kalam_engine::local_helper_main());
     }
+    let folders = Folders::find();
     if option == "--quit" {
+        // First, so that the keep-alive task cannot bring Kalam back while the installer replaces it.
+        keepalive::user_quit(&folders.local);
         instance::tell(true);
         return;
     }
-    let folders = Folders::find();
     if let Err(error) = folders.create() {
         return kalam_app::os::alert(&format!("Kalam cannot write to its folder.\n\n{}\n{error}", folders.data.display()));
     }

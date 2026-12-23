@@ -20,7 +20,9 @@
 
     make(now, saved) { return { uid: this.nextUid++, now: { ...now }, saved }; }
     tidy(item) { return Object.fromEntries(Object.keys(this.blank).map((name) => [name, item[name] ?? this.blank[name]])); }
-    dirty(row) { return !K.same(row.now, row.saved); }
+    /** As the app stores it: no spaces around the first field. The row on screen keeps them, or it would be redrawn while typing. */
+    clean(row) { const [name] = Object.keys(this.blank); return { ...row.now, [name]: row.now[name].trim() }; }
+    dirty(row) { return !K.same(this.clean(row), row.saved); }
     problem(row) { return this.isValid(row.now, this.rows.filter((other) => other !== row).map((other) => other.now)); }
 
     /** Settings arrived. Rows the user is still editing keep their words. Returns true when the list looks different now. */
@@ -55,7 +57,7 @@
     commit(options, changed = this.rows.some((row) => this.dirty(row) && !this.problem(row))) {
       K.remember(`draft.${this.key}`, this.rows.filter((row) => !row.saved && this.problem(row) && !K.same(row.now, this.blank)).map((row) => row.now));
       if (!changed) return;
-      for (const row of this.rows) if (!this.problem(row)) row.saved = { ...row.now };
+      for (const row of this.rows) if (!this.problem(row)) row.saved = this.clean(row);
       K.save({ [this.key]: this.rows.filter((row) => row.saved).map((row) => row.saved) }, options);
     }
   }

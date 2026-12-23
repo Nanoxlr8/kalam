@@ -86,6 +86,25 @@ test('the last letters are saved when the window hides or the page changes at on
   await page.done();
 });
 
+test('a pause after a space keeps the cursor and the space, although the app stores the words trimmed', async () => {
+  for (const [name, add, first, second] of [['snippets', 'snip_add', 'input', 'textarea'], ['dictionary', 'repl_add', 'input >> nth=0', 'input >> nth=1']]) {
+    const page = await visit(name);
+    await button(page, page.words[add]).click();
+    await page.locator(`.edit-row >> nth=0 >> ${second}`).fill('value ');
+    const field = page.locator(`.edit-row >> nth=0 >> ${first}`);
+    await field.focus();
+    await page.keyboard.type('my ');
+    await page.waitForTimeout(750);
+    await page.app('settings', await page.evaluate(() => window.KalamMock.settings));
+    await page.keyboard.type('email');
+    assert.equal(await field.inputValue(), 'my email');
+    await page.waitForTimeout(750);
+    const stored = (await page.setting(name === 'snippets' ? 'snippets' : 'replacements'))[0];
+    assert.deepEqual(Object.values(stored), ['my email', 'value ']);
+    await page.done();
+  }
+});
+
 test('a change from elsewhere while typing: the typed words stay, the other rows update', async () => {
   const page = await visit('snippets');
   await page.locator('textarea').first().focus();

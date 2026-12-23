@@ -1,0 +1,34 @@
+name: Hotkeys and microphone on Windows
+on:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "crates/kalam-app/src/input/**"
+      - "crates/kalam-app/src/capture/**"
+      - "crates/kalam-app/tests/win_input.rs"
+      - "crates/kalam-app/tests/win_capture.rs"
+      - ".github/workflows/win-input.yml"
+permissions:
+  contents: read
+concurrency:
+  group: win-input-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  input:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo test -p kalam-app --lib --test win_input --test win_capture --no-run
+      - name: Unit tests
+        run: cargo test -p kalam-app --lib -- input:: capture::
+      - name: Hotkeys
+        run: cargo test -p kalam-app --test win_input -- --ignored --nocapture --test-threads=1 hotkeys_on
+      - name: Microphone
+        if: always()
+        run: cargo test -p kalam-app --test win_capture -- --nocapture --test-threads=1
+      - name: Locking the PC
+        if: always()
+        run: cargo test -p kalam-app --test win_input -- --ignored --nocapture --test-threads=1 locking

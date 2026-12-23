@@ -95,7 +95,7 @@ window.KalamMock = (() => {
     vocabulary: ['ZATCA', 'VAT', 'trial balance', 'invoice', 'journal entry', 'Qoyod', 'قيود'],
     replacements: [{ from: 'ميتنج', to: 'meeting' }, { from: 'زاتكا', to: 'ZATCA' }],
     latinize_loanwords: true, engine_order: [], race_backup: true, keep_audio_days: 7, keep_history: true,
-    ui_lang: query.get('lang') || 'en', ui_theme: query.get('theme') || 'dark', pill: 'always', pill_pos: [960, 1010], sounds: true, autostart: false, onboarded: !query.has('onboard'),
+    ui_lang: query.get('lang') || 'en', ui_theme: query.get('theme') || 'dark', pill: 'always', pill_pos: [960, 1010], sounds: true, autostart: true, onboarded: !query.has('onboard'),
   };
   if (query.has('empty')) Object.assign(mock.settings, { snippets: [], vocabulary: [], replacements: [], app_rules: [] });
 
@@ -225,7 +225,12 @@ window.KalamMock = (() => {
 
   const answers = {
     init: () => ({ ...state, settings: mock.settings }),
-    'settings.set': ({ patch }) => { Object.assign(mock.settings, structuredClone(patch)); return mock.settings; },
+    'settings.set': ({ patch }) => {
+      Object.assign(mock.settings, structuredClone(patch));
+      for (const item of mock.settings.snippets) item.trigger = item.trigger.trim();   // as the app does
+      for (const item of mock.settings.replacements) item.from = item.from.trim();
+      return mock.settings;
+    },
     'key.save': ({ engine, key }) => {
       state.keys[engine] = { saved: true, hint: `…${key.slice(-4)}` };
       for (const e of state.engines) if (e.engine.startsWith(engine)) e.has_key = true;
