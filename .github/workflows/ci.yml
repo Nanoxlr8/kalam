@@ -31,19 +31,16 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
 
+  # Tests that use the desktop (keys, focus, screenshots) have jobs of their own: they must not run side by side.
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --all-features
+      - run: cargo test --workspace --exclude kalam-app --all-features
       - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-pictures
-          path: target/pictures
-          if-no-files-found: ignore
+        run: cargo test -p kalam-app --lib --bins
 
   installer:
     runs-on: windows-latest
