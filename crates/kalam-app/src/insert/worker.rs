@@ -42,6 +42,8 @@ const LOOK_AT_KEYS_EVERY: Duration = ms(25);
 const LONGEST_DICTATION: Duration = Duration::from_secs(20 * 60);
 /// Where the text cannot be read, it is taken back only this soon after it was typed: the keys are watched for that long.
 const CAN_BE_UNDONE: Duration = Duration::from_secs(60);
+/// A field that can be read but does not show the text yet: its app is busy and may fetch it (again) this late.
+const UNSEEN: Duration = ms(4000);
 /// Remote desktops need to tell the other side about the new clipboard before the paste key arrives.
 const FORWARDING: Duration = ms(250);
 const SAVING: Duration = ms(400);
@@ -130,6 +132,8 @@ struct Landed {
     at: Instant,
     /// The clipboard may be given back from then on.
     release_at: Instant,
+    /// This field can be read and still shows what it showed before.
+    unseen: Option<Box<(Target, Field)>>,
 }
 
 /// Where it goes, and how this app wants it.
@@ -277,6 +281,26 @@ impl Worker {
         }
     }
 
+    /// Some apps come back for the text: until it is certain that they have it, the old clipboard must not be there.
+    fn keep_offering(&mut self, landed: &Landed) {
+        let look = |worker: &Worker, until: Instant| wait_until(&worker.signals, until, || worker.clipboard.is_lost());
+        if look(self, landed.release_at) {
+            return;
+        }
+        let Some(unseen) = &landed.unseen else { return };
+        let (target, field) = &**unseen;
+        while landed.at.elapsed() < UNSEEN && self.shows_nothing_new(target, field) {
+            if look(self, Instant::now() + ms(60)) {
+                return;
+            }
+        }
+        look(self, Instant::now() + ms(60));
+    }
+
+    fn shows_nothing_new(&mut self, target: &Target, field: &Field) -> bool {
+        field.before.is_some() && self.read_back(target, field) == field.before
+    }
+
     fn give_back(&mut self) {
         if !self.clipboard.restore() {
             // Another program is busy with it. Between tasks we try again.
@@ -368,8 +392,7 @@ impl Worker {
         }
         if self.linger.is_none() {
             if let Ok(landed) = result {
-                let clipboard = &self.clipboard;
-                wait_until(&self.signals, landed.release_at, || clipboard.is_lost());
+                self.keep_offering(&landed);
             }
             self.give_back();
         }
@@ -645,7 +668,7 @@ impl Worker {
             // Either the system took the message back, or the control is still at work on it. Its text will tell.
             self.wait_for_answers(control, job)?;
         }
-        let landed = |outcome| Attempt::Landed(Landed { outcome, at, release_at: at });
+        let landed = |outcome| Attempt::Landed(Landed { outcome, at, release_at: at, unseen: None });
         Ok(match (before, win32::edit_text(control, class)) {
             (Some(before), Some(after)) if after.start > before.start => {
                 let arrived = tidy(&String::from_utf16_lossy(&after.units[before.start.min(after.start)..after.start]));
@@ -678,7 +701,7 @@ impl Worker {
         let at = Instant::now();
         let verified = self.is_there(target, spot.field, text, at + READING_BACK);
         let outcome = if verified { InsertOutcome::Verified } else { InsertOutcome::Sent };
-        Ok(Attempt::Landed(Landed { outcome, at, release_at: at }))
+        Ok(Attempt::Landed(Landed { outcome, at, release_at: at, unseen: None }))
     }
 
     fn free_modifiers(&self, harmless: &[windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY]) -> bool {
@@ -745,8 +768,10 @@ impl Worker {
             Proof::Target => InsertOutcome::Delivered,
             Proof::Unknown | Proof::Nobody => InsertOutcome::Sent,
         };
-        let release_at = served_at + rules::linger(proof, verified, self.clipboard.is_watched_by_nameless());
-        Ok(Pasted::Done(Attempt::Landed(Landed { outcome, at: served_at, release_at })))
+        let late = profile.hands == Hands::Elsewhere;
+        let release_at = served_at + rules::linger(proof, verified, self.clipboard.is_watched_by_nameless(), late);
+        let unseen = (!verified && self.shows_nothing_new(target, field)).then(|| Box::new(((*target).clone(), (*field).clone())));
+        Ok(Pasted::Done(Attempt::Landed(Landed { outcome, at: served_at, release_at, unseen })))
     }
 
     /// None: someone took the text. Otherwise nobody did, and nobody will.
@@ -847,7 +872,7 @@ impl Worker {
             self.may_go_on(job.id)?;
             keys::tap(VK_DELETE, keys::layout_of(target.thread_id));
         }
-        Ok(Landed { outcome: InsertOutcome::Sent, at: Instant::now(), release_at: Instant::now() })
+        Ok(Landed { outcome: InsertOutcome::Sent, at: Instant::now(), release_at: Instant::now(), unseen: None })
     }
 
     /// For apps that hide their text. Only right after our own insert, with no key pressed since.

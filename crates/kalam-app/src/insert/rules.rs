@@ -321,10 +321,12 @@ pub fn proof(served: &[(Stage, Reader)]) -> Proof {
     }
 }
 
-/// How long the text stays on the clipboard after the app took it. Some read it more than once.
-pub fn linger(proof: Proof, verified: bool, watched_by_nameless: bool) -> Duration {
+/// How long the text stays on the clipboard after the app took it. Some read it more than once, and browsers
+/// (`fetches_late`) once in the window and again when the page gets to it.
+pub fn linger(proof: Proof, verified: bool, watched_by_nameless: bool, fetches_late: bool) -> Duration {
     Duration::from_millis(match (proof, verified) {
         (_, true) => 120,
+        (Proof::Target, _) if fetches_late => 1500,
         (Proof::Target, _) => 250,
         // Perhaps that was not the app, and it still has to come.
         _ if watched_by_nameless => 3000,
@@ -614,8 +616,9 @@ mod tests {
         assert_eq!(proof(&[(Stage::Armed, Nameless), (Stage::Armed, Target)]), Proof::Target);
         assert_eq!(proof(&[(Stage::Armed, Nameless)]), Proof::Unknown);
         assert_eq!(proof(&[(Stage::Offered, Target)]), Proof::Unknown, "a remote desktop fetched it, but has it been pasted?");
-        assert!(linger(Proof::Target, true, false) < linger(Proof::Target, false, false));
-        assert!(linger(Proof::Unknown, false, true) > linger(Proof::Unknown, false, false));
+        assert!(linger(Proof::Target, true, false, false) < linger(Proof::Target, false, false, false));
+        assert!(linger(Proof::Target, false, false, true) > linger(Proof::Target, false, false, false));
+        assert!(linger(Proof::Unknown, false, true, false) > linger(Proof::Unknown, false, false, false));
     }
 
     #[test]
