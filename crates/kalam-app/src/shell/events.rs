@@ -2,7 +2,7 @@
 use super::*;
 use kalam_core::data::models::Limits;
 use kalam_core::orchestrator::HotkeyId;
-use serde_json::{json, Value};
+use serde_json::json;
 
 const LEVEL_EVERY: Duration = Duration::from_millis(50);
 

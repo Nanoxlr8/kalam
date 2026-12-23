@@ -37,7 +37,7 @@ use queue::{Queue, WM_QUEUE};
 type Error = Box<dyn std::error::Error>;
 
 /// For the workers to finish when Kalam quits.
-const PATIENCE: std::time::Duration = std::time::Duration::from_secs(8);
+const PATIENCE: Duration = Duration::from_secs(8);
 const WEBVIEW_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 const TICK_TIMER: usize = 1;
 const TICK_MS: u32 = 100;
