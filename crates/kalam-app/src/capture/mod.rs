@@ -28,17 +28,37 @@ pub struct Mic {
 pub enum CaptureEvent {
     /// First real samples are in: the user may speak. `mic` is the one in use; it is not the chosen one when that is
     /// missing.
-    Started { id: JobId, mic: String },
+    Started {
+        id: JobId,
+        mic: String,
+    },
     /// 20 ms, 16 kHz mono, in order, including any pre-roll.
-    Frame { id: JobId, frame: Frame },
+    Frame {
+        id: JobId,
+        frame: Frame,
+    },
     /// 25 times a second. 0.0 only when the microphone delivers nothing but zeros.
-    Level { id: JobId, level: f32, voiced: bool },
+    Level {
+        id: JobId,
+        level: f32,
+        voiced: bool,
+    },
     /// Always the last event of a recording that started, unless it was aborted.
-    Ended { id: JobId, voiced_secs: f32, total_secs: f32, peak: f32 },
+    Ended {
+        id: JobId,
+        voiced_secs: f32,
+        total_secs: f32,
+        peak: f32,
+    },
     /// Nothing was recorded.
-    Failed { id: JobId, reason: FailReason },
+    Failed {
+        id: JobId,
+        reason: FailReason,
+    },
     /// The microphone disappeared mid-recording. `Ended` follows with what was captured.
-    Lost { id: JobId },
+    Lost {
+        id: JobId,
+    },
     Devices(Vec<Mic>),
     TestLevel(f32),
 }
@@ -196,7 +216,7 @@ fn run(
         match step {
             Ok(true) => {}
             Ok(false) => return,
-            Err(_) => recorder.start_over(now),
+            Err(_) => drop(catch_unwind(AssertUnwindSafe(|| recorder.start_over(now)))),
         }
     }
 }

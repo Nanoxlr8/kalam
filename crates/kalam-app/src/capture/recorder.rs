@@ -33,6 +33,8 @@ const TONE_ECHO: Duration = ms(800);
 
 /// Opens microphones. Nothing here waits; results come back as [`Report`]s with the number of the stream.
 pub(super) trait Source {
+    /// The devices changed or another one was chosen: look this one up, so that opening it is quick.
+    fn prepare(&mut self, id: Option<&str>);
     /// Closes what is open and opens this microphone, or the default one if it is missing.
     fn open(&mut self, stream: u32, id: Option<&str>);
     fn close(&mut self);
@@ -158,6 +160,7 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
         if choice != self.choice {
             self.choice = choice;
             self.resting = false;
+            self.source.prepare(self.choice.id.as_deref());
             self.settle(now);
         }
     }
@@ -215,6 +218,7 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
         self.resting = false;
         if self.job.is_none() {
             self.close();
+            self.source.prepare(self.choice.id.as_deref());
             self.settle(now);
         }
     }
@@ -255,6 +259,7 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
         (self.emit)(CaptureEvent::Devices(mics.clone()));
         self.mics = Some(mics);
         self.resting = false;
+        self.source.prepare(self.choice.id.as_deref());
         let open = self.stream.as_ref().and_then(|stream| stream.opened.as_ref()).map(|(_, mic)| mic.id.clone());
         if self.job.is_none() && open.is_some() && open != self.best() {
             self.close();
@@ -297,7 +302,8 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
     fn on_sound(&mut self, now: Instant, mut samples: Vec<i16>) {
         let Some(stream) = &mut self.stream else { return };
         let Some((opened, mic)) = &stream.opened else { return };
-        if stream.sound.is_none() && mic.bluetooth && now < *opened + BLUETOOTH_WAKE && samples.iter().all(|s| *s == 0) {
+        if stream.sound.is_none() && mic.bluetooth && now < *opened + BLUETOOTH_WAKE && samples.iter().all(|s| *s == 0)
+        {
             let patient = self.job.as_ref().is_none_or(|job| now < job.asked + START_LIMIT - ms(100));
             if patient {
                 return;
@@ -373,17 +379,21 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
             _ => {}
         }
         if let Some(stream) = self.stream.as_ref().filter(|stream| stream.late_at() <= now) {
-            if stream.opened.is_none() && self.job.as_ref().is_some_and(|job| job.started.is_none()) {
-                // Asked for before the key went down. The recording has a limit of its own.
-            } else if stream.opened.is_none() || (self.job.is_none() && self.resting) {
+            let hangs = stream.opened.is_none();
+            if hangs {
+                self.give_up_stream();
+            }
+            if self.job.is_some() {
+                self.reopen(now);
+            } else if hangs || self.resting {
                 self.give_up_stream();
                 self.testing = None;
                 self.resting = true;
                 self.settle(now);
             } else {
-                // One more try. While nobody records it is the last one until something changes.
-                self.resting = self.job.is_none();
-                self.reopen(now);
+                // One more try, the last one until something changes.
+                self.resting = true;
+                self.reopen_same(now);
             }
         }
         if self.reopen_at.is_some_and(|at| at <= now) {
@@ -437,6 +447,13 @@ impl<S: Source, E: FnMut(CaptureEvent)> Recorder<S, E> {
         match self.wanted() {
             Some(id) => self.open(now, id),
             None => self.close(),
+        }
+    }
+
+    fn reopen_same(&mut self, now: Instant) {
+        self.pre_roll.clear();
+        if let Some(stream) = self.stream.take() {
+            self.open(now, stream.wanted);
         }
     }
 
