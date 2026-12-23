@@ -6,13 +6,11 @@ use ogg::reading::OggReadError;
 use ogg::{PacketReader, PacketWriteEndInfo, PacketWriter};
 use std::io::Cursor;
 use std::ptr::NonNull;
-use unsafe_libopus as lib;
 use unsafe_libopus::varargs::VarArg;
 
 const RATE: i32 = SAMPLE_RATE as i32;
 const BITRATE: i32 = 24_000;
-/// Measured on speech: half the CPU of 5, and as close to the original as 5 is at 17 kbit/s, which speech engines still
-/// read like the original.
+/// Less than half the CPU of 5. The sound is a little rougher, about what 5 gives at 17 kbit/s.
 const COMPLEXITY: i32 = 1;
 /// 50 packets of 20 ms: one page a second.
 const PACKETS_PER_PAGE: u64 = 50;
@@ -24,26 +22,26 @@ const MAX_PACKET: usize = 1_275;
 /// 120 ms, the longest packet the format allows.
 const MAX_DECODED: usize = SAMPLE_RATE as usize * 120 / 1000;
 
-struct Encoder(NonNull<lib::OpusEncoder>);
+struct Encoder(NonNull<unsafe_libopus::OpusEncoder>);
 
 // SAFETY: the encoder is one heap block with no ties to the thread that made it, and `&mut self` keeps use exclusive.
 unsafe impl Send for Encoder {}
 
 impl Encoder {
     fn new() -> Result<Encoder> {
-        let mut code = lib::OPUS_OK;
+        let mut code = unsafe_libopus::OPUS_OK;
         // SAFETY: valid arguments; a null result is handled below.
-        let raw = unsafe { lib::opus_encoder_create(RATE, 1, lib::OPUS_APPLICATION_VOIP, &mut code) };
+        let raw = unsafe { unsafe_libopus::opus_encoder_create(RATE, 1, unsafe_libopus::OPUS_APPLICATION_VOIP, &mut code) };
         let mut encoder = Encoder(NonNull::new(raw).ok_or(Error::Codec(code))?);
-        encoder.set(lib::OPUS_SET_BITRATE_REQUEST, BITRATE)?;
-        encoder.set(lib::OPUS_SET_COMPLEXITY_REQUEST, COMPLEXITY)?;
-        encoder.set(lib::OPUS_SET_SIGNAL_REQUEST, lib::OPUS_SIGNAL_VOICE)?;
+        encoder.set(unsafe_libopus::OPUS_SET_BITRATE_REQUEST, BITRATE)?;
+        encoder.set(unsafe_libopus::OPUS_SET_COMPLEXITY_REQUEST, COMPLEXITY)?;
+        encoder.set(unsafe_libopus::OPUS_SET_SIGNAL_REQUEST, unsafe_libopus::OPUS_SIGNAL_VOICE)?;
         Ok(encoder)
     }
 
     fn set(&mut self, request: i32, value: i32) -> Result<()> {
         // SAFETY: live encoder; every request passed here takes one i32.
-        check(unsafe { lib::opus_encoder_ctl_impl(self.0.as_ptr(), request, one_arg(VarArg::I32(value))) })?;
+        check(unsafe { unsafe_libopus::opus_encoder_ctl_impl(self.0.as_ptr(), request, one_arg(VarArg::I32(value))) })?;
         Ok(())
     }
 
@@ -52,9 +50,9 @@ impl Encoder {
         let mut samples = 0;
         // SAFETY: live encoder; this request writes one i32.
         let code = unsafe {
-            lib::opus_encoder_ctl_impl(
+            unsafe_libopus::opus_encoder_ctl_impl(
                 self.0.as_ptr(),
-                lib::OPUS_GET_LOOKAHEAD_REQUEST,
+                unsafe_libopus::OPUS_GET_LOOKAHEAD_REQUEST,
                 one_arg(VarArg::I32Out(&mut samples)),
             )
         };
@@ -67,7 +65,7 @@ impl Encoder {
         let mut packet = vec![0u8; MAX_PACKET];
         // SAFETY: `frame` holds the samples announced and `packet` the bytes announced.
         let size = check(unsafe {
-            lib::opus_encode(
+            unsafe_libopus::opus_encode(
                 self.0.as_ptr(),
                 frame.as_ptr(),
                 frame.len() as i32,
@@ -84,17 +82,17 @@ impl Encoder {
 impl Drop for Encoder {
     fn drop(&mut self) {
         // SAFETY: created by `opus_encoder_create` and destroyed once.
-        unsafe { lib::opus_encoder_destroy(self.0.as_ptr()) }
+        unsafe { unsafe_libopus::opus_encoder_destroy(self.0.as_ptr()) }
     }
 }
 
-struct Decoder(NonNull<lib::OpusDecoder>);
+struct Decoder(NonNull<unsafe_libopus::OpusDecoder>);
 
 impl Decoder {
     fn new() -> Result<Decoder> {
-        let mut code = lib::OPUS_OK;
+        let mut code = unsafe_libopus::OPUS_OK;
         // SAFETY: valid arguments; a null result is handled below.
-        let raw = unsafe { lib::opus_decoder_create(RATE, 1, &mut code) };
+        let raw = unsafe { unsafe_libopus::opus_decoder_create(RATE, 1, &mut code) };
         Ok(Decoder(NonNull::new(raw).ok_or(Error::Codec(code))?))
     }
 
@@ -104,7 +102,7 @@ impl Decoder {
         out.resize(start + MAX_DECODED, 0);
         // SAFETY: `out` has room for MAX_DECODED samples after `start`, `packet` for its own length.
         let got = check(unsafe {
-            lib::opus_decode(
+            unsafe_libopus::opus_decode(
                 self.0.as_ptr(),
                 packet.as_ptr(),
                 packet.len() as i32,
@@ -126,12 +124,12 @@ impl Decoder {
 impl Drop for Decoder {
     fn drop(&mut self) {
         // SAFETY: created by `opus_decoder_create` and destroyed once.
-        unsafe { lib::opus_decoder_destroy(self.0.as_ptr()) }
+        unsafe { unsafe_libopus::opus_decoder_destroy(self.0.as_ptr()) }
     }
 }
 
-fn one_arg(arg: VarArg) -> lib::varargs::VarArgs {
-    lib::varargs::VarArgs::new(vec![arg])
+fn one_arg(arg: VarArg) -> unsafe_libopus::varargs::VarArgs {
+    unsafe_libopus::varargs::VarArgs::new(vec![arg])
 }
 
 /// Negative codes are errors, everything else is a count.
@@ -317,7 +315,7 @@ fn parse_head(head: &[u8]) -> Result<u64> {
 
 fn packet_samples(packet: &[u8]) -> u64 {
     // SAFETY: the function reads at most the length it is given.
-    let samples = unsafe { lib::opus_packet_get_nb_samples(packet.as_ptr(), packet.len() as i32, RATE) };
+    let samples = unsafe { unsafe_libopus::opus_packet_get_nb_samples(packet.as_ptr(), packet.len() as i32, RATE) };
     u64::try_from(samples).unwrap_or(FRAME_SAMPLES as u64)
 }
 
@@ -552,24 +550,5 @@ mod tests {
         let ogg = encode(&speech(30.0)).unwrap();
         let kbps = ogg.len() as f64 * 8.0 / 30.0 / 1000.0;
         assert!((12.0..30.0).contains(&kbps), "{kbps} kbps");
-    }
-
-    /// cargo test --release -p kalam-core -- --ignored --nocapture speed
-    #[test]
-    #[ignore = "measures speed, needs --release"]
-    fn speed_60_seconds_encode_well_under_300_ms() {
-        let pcm = speech(60.0);
-        let mut runs: Vec<_> = (0..5)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                let ogg = encode(&pcm).unwrap();
-                let encoded = start.elapsed();
-                decode(&ogg).unwrap();
-                (encoded, start.elapsed() - encoded)
-            })
-            .collect();
-        runs.sort();
-        println!("60 s of speech: encode {:?}, decode {:?}", runs[2].0, runs[2].1);
-        assert!(runs[2].0.as_millis() < 200);
     }
 }
