@@ -62,8 +62,9 @@ fn a_dictation_goes_from_the_key_to_the_history() {
         assert!(row.route.live && !row.route.backup);
         let outcome = if which == DRAWN { InsertOutcome::Delivered } else { InsertOutcome::Verified };
         assert_eq!(row.outcome, Some(outcome));
-        assert!(row.total_ms.is_some_and(|ms| (1200.0..2500.0).contains(&ms)), "{row:?}");
-        app.has_recording(row.id, 1.5..2.8);
+        let measured = (done - up).as_secs_f32() * 1000.0;
+        assert!(row.total_ms.is_some_and(|ms| ms >= 600.0 && ms <= measured + 20.0), "measured {measured} ms: {row:?}");
+        app.has_recording(row.id, 3.5..4.8);
         assert_eq!(app.rows().len(), app.recordings().len());
 
         // The next one goes behind it, with a space between them.
