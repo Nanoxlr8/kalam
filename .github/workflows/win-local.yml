@@ -21,8 +21,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Unit tests
         run: "cargo test -p kalam-engine --lib local::"
+        timeout-minutes: 12
       - name: Processes that crash, hang and lie
         run: cargo test -p kalam-engine --test local
+        timeout-minutes: 5
       - uses: actions/cache@v4
         with:
           path: offline-model

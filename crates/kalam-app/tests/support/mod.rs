@@ -180,7 +180,10 @@ pub fn user_presses(keys: &[(VIRTUAL_KEY, bool)]) {
 
 pub fn user_types(text: &str) {
     for letter in text.to_ascii_uppercase().bytes() {
-        user_presses(&[(VIRTUAL_KEY(letter.into()), false), (VIRTUAL_KEY(letter.into()), true)]);
+        // A fast typist's finger.
+        user_presses(&[(VIRTUAL_KEY(letter.into()), false)]);
+        std::thread::sleep(ms(60));
+        user_presses(&[(VIRTUAL_KEY(letter.into()), true)]);
     }
 }
 
