@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - name: Unit tests
-        run: cargo test -p kalam-engine --lib local::
+        run: "cargo test -p kalam-engine --lib local::"
       - name: Processes that crash, hang and lie
         run: cargo test -p kalam-engine --test local
       - uses: actions/cache@v4
