@@ -125,6 +125,20 @@ fn wait_until(signals: &Signals, until: Instant, mut done: impl FnMut() -> bool)
     }
 }
 
+/// The same for things that do not wake this thread, such as the window in front.
+fn poll_until(signals: &Signals, until: Instant, mut done: impl FnMut() -> bool) -> bool {
+    loop {
+        if done() {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= until || signals.abandoned.load(Ordering::Relaxed) {
+            return false;
+        }
+        wait_until(signals, until.min(now + ms(3)), || false);
+    }
+}
+
 // ------------------------------------------------------------------ the worker
 
 struct Landed {
@@ -388,7 +402,15 @@ impl Worker {
         }
         reply(Reply::Inserted(InsertDone { id, outcome, ms: at.saturating_duration_since(asked_at).as_secs_f32() * 1000.0 }));
         if let Some(visit) = visit.filter(|visit| win32::focus_now().root == visit.at) {
-            self.bring_to_front(visit.from);
+            // Not `bring_to_front`: if another window comes to the front now, the user wanted that.
+            for _ in 0..2 {
+                // SAFETY: a plain call by handle.
+                let _ = unsafe { SetForegroundWindow(win32::hwnd(visit.from)) };
+                if poll_until(&self.signals, Instant::now() + ms(80), || win32::focus_now().root != visit.at) {
+                    break;
+                }
+                keys::claim_input();
+            }
         }
         if self.linger.is_none() {
             if let Ok(landed) = result {
@@ -482,11 +504,11 @@ impl Worker {
     /// Where the keyboard is compared with where it should be, and the window in front.
     fn place(&mut self, target: &Target, field: &Field) -> Result<(Place, isize), HoldReason> {
         // Between two windows there is a moment without any; menus close by themselves or by the user.
-        wait_until(&self.signals, Instant::now() + ms(150), || {
+        poll_until(&self.signals, Instant::now() + ms(150), || {
             let focus = win32::focus_now();
             focus.root != 0 && (focus.root != target.hwnd || focus.control != 0 || target.focus_hwnd == 0)
         });
-        if !wait_until(&self.signals, Instant::now() + ms(20), || !win32::focus_now().in_menu) {
+        if !poll_until(&self.signals, Instant::now() + ms(20), || !win32::focus_now().in_menu) {
             let mut closed = false;
             for _ in 0..30 {
                 self.pause(ms(50));
@@ -549,7 +571,7 @@ impl Worker {
         for _ in 0..6 {
             // SAFETY: as above.
             let _ = unsafe { SetForegroundWindow(win32::hwnd(window)) };
-            if wait_until(&self.signals, Instant::now() + ms(80), || win32::focus_now().root == window) {
+            if poll_until(&self.signals, Instant::now() + ms(80), || win32::focus_now().root == window) {
                 return true;
             }
             keys::claim_input();
