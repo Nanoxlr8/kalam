@@ -3,6 +3,8 @@
 use kalam_core::{Frame, JobId, JobKind, Transcript, FailReason, Settings};
 use std::sync::Arc;
 
+pub mod local;
+
 /// Engine ids, used in settings (`engine_order`), history rows and the UI.
 pub mod ids {
     /// Streams while you talk. Default.
