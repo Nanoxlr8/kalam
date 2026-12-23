@@ -21,12 +21,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p kalam-app --release --lib --test win_pill --no-run
+      - run: |
+          cargo test -p kalam-app --release --lib --test win_pill --no-run
       - name: Parts
-        run: cargo test -p kalam-app --release --lib -- pill:: tray::
+        run: |
+          cargo test -p kalam-app --release --lib -- pill:: tray::
       - name: Desktop
         if: always()
-        run: cargo test -p kalam-app --release --test win_pill -- --nocapture --test-threads=1 desk shots
+        run: |
+          cargo test -p kalam-app --release --test win_pill -- --nocapture --test-threads=1 desk shots
       - name: Gallery
         if: always()
-        run: cargo test -p kalam-app --release --test win_pill -- --nocapture --test-threads=1 gallery
+        run: |
+          cargo test -p kalam-app --release --test win_pill -- --nocapture --test-threads=1 gallery
