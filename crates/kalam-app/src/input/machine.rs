@@ -343,7 +343,8 @@ impl<O: Os, E: FnMut(InputEvent)> Machine<O, E> {
             if problem == KeyProblem::InUse && self.retries > 0 {
                 waiting = true;
             } else if !std::mem::replace(&mut slot.reported, true) {
-                (self.emit)(InputEvent::Unavailable(id, problem));
+                let refusal = slot.hotkey.filter(|_| problem == KeyProblem::InUse).map(Hotkey::refusal);
+                (self.emit)(InputEvent::Unavailable(id, refusal.unwrap_or(problem)));
             }
         }
         self.os.set_timer(Timer::Retry, waiting.then_some(RETRY));
