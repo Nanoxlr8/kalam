@@ -447,6 +447,84 @@ mod gui {
         assert_eq!(clipboard_now().as_deref(), Some("mine"));
     }
 
+    /// The texts in the Win+V list, or why it cannot be read here.
+    fn clipboard_history() -> Result<String, String> {
+        const SCRIPT: &str = r#"
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, ContentType=WindowsRuntime] | Out-Null
+[Windows.ApplicationModel.DataTransfer.ClipboardHistoryItemsResult, Windows.ApplicationModel.DataTransfer, ContentType=WindowsRuntime] | Out-Null
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+function Await($operation, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($operation)); if (-not $t.Wait(8000)) { throw 'timeout' }; $t.Result }
+$result = Await ([Windows.ApplicationModel.DataTransfer.Clipboard]::GetHistoryItemsAsync()) ([Windows.ApplicationModel.DataTransfer.ClipboardHistoryItemsResult])
+"status=$($result.Status)"
+foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync()) ([string])) }
+"#;
+        let script = temp_folder("history").join("history.ps1");
+        std::fs::write(&script, SCRIPT).map_err(|e| e.to_string())?;
+        let mut command = Command::new("powershell.exe");
+        let output = command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).output().map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        if text.contains("status=Success") { Ok(text) } else { Err(format!("{text} {}", String::from_utf8_lossy(&output.stderr))) }
+    }
+
+    #[test]
+    fn a_dictation_is_not_in_the_clipboard_history() {
+        let Some(_desktop) = desktop() else { return };
+        let key = r"HKCU\Software\Microsoft\Clipboard";
+        let _ = Command::new("reg").args(["add", key, "/v", "EnableClipboardHistory", "/t", "REG_DWORD", "/d", "1", "/f"]).output();
+        let (target, kalam) = (Helper::target(), Kalam::new());
+        target.focus(DRAWN);
+        std::thread::sleep(ms(1500));
+        user_copies_text("copied by the user");
+        std::thread::sleep(ms(1500));
+        assert!(arrived(&kalam.dictate("dictated words")));
+        std::thread::sleep(ms(1500));
+        kalam.insert.copy("copied on purpose".into());
+        std::thread::sleep(ms(1500));
+        match clipboard_history() {
+            Ok(history) => {
+                println!("history: {history}");
+                assert!(!history.contains("dictated words"));
+                assert!(history.contains("copied on purpose") && history.contains("copied by the user"), "the list works");
+                assert_eq!(history.matches("copied by the user").count(), 1, "giving it back does not list it again");
+            }
+            Err(why) => println!("the history cannot be read here: {why}"),
+        }
+    }
+
+    #[test]
+    fn being_idle_costs_nothing_and_nothing_leaks() {
+        use windows::Win32::Foundation::FILETIME;
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount, GetProcessTimes};
+        let Some(_desktop) = desktop() else { return };
+        let (target, kalam) = (Helper::target(), Kalam::new());
+        target.focus(DRAWN);
+        let handles = || {
+            let mut count = 0;
+            unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }.unwrap();
+            count
+        };
+        let busy = || {
+            let [mut made, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+            unsafe { GetProcessTimes(GetCurrentProcess(), &mut made, &mut ended, &mut kernel, &mut user) }.unwrap();
+            (u64::from(kernel.dwLowDateTime) + u64::from(user.dwLowDateTime)) as f64 / 10_000.0
+        };
+        let round = || assert!(arrived(&kalam.put(&kalam.look(new_id()), "x")));
+        (0..10).for_each(|_| round());
+        std::thread::sleep(ms(1500));
+        let before = handles();
+        (0..60).for_each(|_| round());
+        std::thread::sleep(ms(1500));
+        let after = handles();
+        println!("handles: {before} before, {after} after 60 inserts");
+        assert!(after <= before + 5, "handles leak: {before} -> {after}");
+        let start = busy();
+        std::thread::sleep(ms(10_000));
+        let spent = busy() - start;
+        println!("{spent:.1} ms of processor time in 10 idle seconds");
+        assert!(spent < 20.0);
+    }
+
     // ------------------------------------------------------------------ real programs
 
     #[test]
