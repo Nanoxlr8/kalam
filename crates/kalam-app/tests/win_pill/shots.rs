@@ -54,7 +54,7 @@ impl Sheet {
             let text = base64(&png);
             let parts: Vec<&[u8]> = text.as_bytes().chunks(8000).collect();
             for (at, part) in parts.iter().enumerate() {
-                println!("@@IMG {name}.png {at} {} {}", parts.len(), String::from_utf8_lossy(part));
+                println!("\n@@IMG {name}.png {at} {} {}", parts.len(), String::from_utf8_lossy(part));
             }
         }
     }

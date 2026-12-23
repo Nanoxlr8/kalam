@@ -4,6 +4,7 @@ use super::icons::{self, Icon};
 use super::shade::Pixels;
 use super::theme::Color;
 use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 use std::ptr::{null_mut, NonNull};
 use windows::core::{w, Result, BOOL, PCWSTR};
 use windows::Win32::Foundation::{E_OUTOFMEMORY, RECT};
@@ -11,10 +12,11 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT, D2D_RECT_F,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory, ID2D1PathGeometry, ID2D1SolidColorBrush, ID2D1StrokeStyle,
-    D2D1_ANTIALIAS_MODE_ALIASED, D2D1_CAP_STYLE_ROUND, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_LINE_JOIN_ROUND,
-    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
+    D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory, ID2D1Geometry, ID2D1PathGeometry, ID2D1SolidColorBrush,
+    ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_ROUND,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2,
+    D2D1_LAYER_PARAMETERS, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_LINE_JOIN_ROUND, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
     D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::DirectWrite::{
@@ -106,6 +108,15 @@ pub struct Text {
     pub height: f32,
     /// Where each line begins, in bytes of the text.
     pub line_starts: Vec<usize>,
+}
+
+impl Text {
+    /// Makes the box as narrow as its widest line, so that Arabic ends where `width` says.
+    pub fn shrink(self) -> Result<Text> {
+        // SAFETY: plain COM call. No line is wider than this, so the line breaks stay.
+        unsafe { self.layout.SetMaxWidth(self.width)? };
+        Ok(self)
+    }
 }
 
 pub enum Fit {
@@ -392,6 +403,31 @@ impl Canvas {
     pub fn clip(&self, area: Area) {
         // SAFETY: only between `begin` and `end`, always followed by `unclip`.
         unsafe { self.target.PushAxisAlignedClip(&area.rect(), D2D1_ANTIALIAS_MODE_ALIASED) };
+    }
+
+    /// Like `clip`, with round corners. Costs more, so only for a pill in motion; ends with `unclip_round`.
+    pub fn clip_round(&self, area: Area, radius: f32) -> Result<()> {
+        let shape = D2D1_ROUNDED_RECT { rect: area.rect(), radiusX: radius, radiusY: radius };
+        // SAFETY: only between `begin` and `end`; the target keeps what it needs of `layer`, and we drop our part of it.
+        unsafe {
+            let mask: ID2D1Geometry = self.factory.CreateRoundedRectangleGeometry(&shape)?.into();
+            let mut layer = D2D1_LAYER_PARAMETERS {
+                contentBounds: area.rect(),
+                geometricMask: ManuallyDrop::new(Some(mask)),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                ..Default::default()
+            };
+            self.target.PushLayer(&layer, None);
+            ManuallyDrop::drop(&mut layer.geometricMask);
+        }
+        Ok(())
+    }
+
+    pub fn unclip_round(&self) {
+        // SAFETY: follows `clip_round`.
+        unsafe { self.target.PopLayer() };
     }
 
     pub fn unclip(&self) {

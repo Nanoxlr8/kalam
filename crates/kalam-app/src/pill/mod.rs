@@ -48,13 +48,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowLongPtrW, KillTimer, LoadCursorW,
-    PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, UpdateLayeredWindow, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MOVESIZEEND,
-    GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CAPTURECHANGED,
-    WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetMessagePos, GetWindowLongPtrW, KillTimer,
+    LoadCursorW, PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, UpdateLayeredWindow, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MOVESIZEEND, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, ULW_ALPHA, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use words::Words;
 
@@ -365,10 +366,10 @@ impl Inner {
                 self.with(|state, inner| state.on_mouse_leave(inner));
             }
             WM_LBUTTONDOWN => {
-                self.with(|state, inner| state.on_press(inner));
+                self.with(|state, inner| state.on_press(message_point(), inner));
             }
             WM_LBUTTONUP => {
-                let news = self.with(|state, inner| state.on_release(inner)).flatten();
+                let news = self.with(|state, inner| state.on_release(message_point(), inner)).flatten();
                 self.tell(news);
             }
             WM_CAPTURECHANGED => {
@@ -412,6 +413,13 @@ fn cursor() -> POINT {
     // SAFETY: fills one POINT; on the lock screen it fails and the mouse is "nowhere".
     let _ = unsafe { GetCursorPos(&mut at) };
     at
+}
+
+/// Where the mouse was when the current message was sent. After a quick press it is already somewhere else.
+fn message_point() -> POINT {
+    // SAFETY: plain call.
+    let at = unsafe { GetMessagePos() };
+    POINT { x: i32::from(at as i16), y: i32::from((at >> 16) as i16) }
 }
 
 fn new_look(settings: &PillLook) -> Look {
@@ -619,8 +627,7 @@ impl State {
         }
     }
 
-    fn on_press(&mut self, inner: &Inner) {
-        let at = cursor();
+    fn on_press(&mut self, at: POINT, inner: &Inner) {
         // The shadow around the pill belongs to the window, but not to the pill.
         let Some(on) = self.scene.hit(at.x, at.y) else { return };
         let [x, y] = self.scene.screen.middle(self.scene.spot);
@@ -654,14 +661,13 @@ impl State {
         self.wake(inner);
     }
 
-    fn on_release(&mut self, inner: &Inner) -> Option<News> {
+    fn on_release(&mut self, at: POINT, inner: &Inner) -> Option<News> {
         let press = self.press.take()?;
         // SAFETY: we have the capture.
         let _ = unsafe { ReleaseCapture() };
         if press.dragging {
             return Some(self.drop_here(inner));
         }
-        let at = cursor();
         let hit = self.scene.hit(at.x, at.y);
         self.point_at(hit.flatten(), false, inner);
         inner.stop_timer(TIP);
