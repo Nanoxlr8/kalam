@@ -7,6 +7,7 @@ mod caret;
 mod chars;
 mod clean;
 mod common_words;
+pub mod corrections;
 mod count;
 mod guard;
 mod lexicon;
