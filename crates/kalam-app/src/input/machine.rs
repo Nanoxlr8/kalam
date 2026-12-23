@@ -72,6 +72,9 @@ struct Capture {
     chosen: Option<Hotkey>,
     /// Right Ctrl or Right Alt is down and nothing else has been pressed.
     lone: Option<u16>,
+    /// Modifiers that went down and not up again, in the order of the events. The real key state would already have
+    /// moved on after a quick press.
+    mods: Vec<u16>,
 }
 
 pub(super) struct Machine<O: Os, E: FnMut(InputEvent)> {
@@ -489,6 +492,7 @@ impl<O: Os, E: FnMut(InputEvent)> Machine<O, E> {
     fn capture_key(&mut self, vk: u16, up: bool) {
         let Some(capture) = &mut self.capture else { return };
         if up {
+            capture.mods.retain(|other| *other != vk);
             if capture.lone == Some(vk) {
                 let key = if vk == VK_RCTRL { Key::RightCtrl } else { Key::Vk(vk) };
                 self.finish_capture(Some(Hotkey { mods: Mods::NONE, key }));
@@ -498,14 +502,18 @@ impl<O: Os, E: FnMut(InputEvent)> Machine<O, E> {
             }
             return;
         }
-        if is_modifier(vk) {
-            let others = self.os.mods_down().without(Mods::CTRL);
-            capture.lone = (vk == VK_RALT || vk == VK_RCTRL && others.is_empty()).then_some(vk);
+        if mod_of(vk).is_some() {
+            capture.mods.retain(|other| *other != vk);
+            // AltGr comes with a left Ctrl of its own.
+            let alone = capture.mods.is_empty() || vk == VK_RALT;
+            capture.lone = (matches!(vk, VK_RALT | VK_RCTRL) && alone).then_some(vk);
+            capture.mods.push(vk);
             return;
         }
         capture.lone = None;
-        let hotkey = Hotkey { mods: self.os.mods_down(), key: Key::Vk(vk) };
-        if vk == VK_ESC && hotkey.mods.is_empty() {
+        let mods = capture.mods.iter().filter_map(|vk| mod_of(*vk)).fold(Mods::NONE, Mods::with);
+        let hotkey = Hotkey { mods, key: Key::Vk(vk) };
+        if vk == VK_ESC && mods.is_empty() {
             self.finish_capture(None);
         } else {
             capture.chosen.get_or_insert(hotkey);
@@ -537,8 +545,14 @@ impl<O: Os, E: FnMut(InputEvent)> Machine<O, E> {
     }
 }
 
-pub(super) fn is_modifier(vk: u16) -> bool {
-    matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
+fn mod_of(vk: u16) -> Option<Mods> {
+    Some(match vk {
+        0xA0 | 0xA1 => Mods::SHIFT,
+        0xA2 | VK_RCTRL => Mods::CTRL,
+        0xA4 | VK_RALT => Mods::ALT,
+        0x5B | 0x5C => Mods::WIN,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
