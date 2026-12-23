@@ -113,6 +113,15 @@ test('delete asks in place, a double click does not confirm, and only that row g
   await page.done();
 });
 
+test('a row whose key press was only a shortcut goes away by itself', async () => {
+  const page = await history();
+  const before = await ids(page);
+  await page.app('removed', { id: before[0] });
+  await page.app('removed', { id: 999999 });
+  assert.deepEqual((await ids(page)).slice(0, 5), before.slice(1, 6));
+  await page.done();
+});
+
 test('delete that fails keeps the row and says why', async () => {
   const page = await history('fail=history.delete');
   const [first] = await ids(page);

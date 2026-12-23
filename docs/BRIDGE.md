@@ -66,6 +66,7 @@ with phase one of `idle arming listening working done held notice error`.
 | `level` | `{v}` 0..1, at most 20 a second, only while the page is visible |
 | `interim` | `{id, text}` |
 | `row` | a new or updated `HistoryRow` |
+| `removed` | `{id}` the row is gone: the key press was part of a shortcut |
 | `settings` | the full `settings` (changed from the tray or the pill) |
 | `mics`, `engines`, `local_model`, `limits` | same shapes as in `init` |
 | `key_test` | `{engine, ok, message, ms}` |
