@@ -262,6 +262,21 @@ fn rewrite_polishes_the_live_text_and_never_loses_it() {
 const REFUSAL: Duration = Duration::from_millis(if cfg!(windows) { 2_100 } else { 0 });
 
 #[test]
+fn a_network_that_dies_under_the_open_connection_counts_as_offline() {
+    let rig = Rig::new(&["gemini"]);
+    rig.wait_for_spare();
+    rig.mock.listen(false);
+    rig.mock.black_hole(true);
+    rig.begin(1, SMART);
+    rig.push(1, &speech(1.0));
+    rig.engine.finish(1, 1.0);
+    assert_eq!(rig.end_of(1), Err(FailReason::Offline));
+    rig.mock.black_hole(false);
+    rig.mock.listen(true);
+    rig.wait_for(ms(5_000), |e| matches!(e, EngineEvent::NetworkBack).then_some(())).expect("told that it is back");
+}
+
+#[test]
 fn without_a_network_the_failure_is_immediate() {
     // Nothing can be connected to port 0; every system says so at once.
     let rig = Rig::with(&EVERYONE, tuning(), None, |c| {

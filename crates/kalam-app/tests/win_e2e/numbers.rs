@@ -40,7 +40,7 @@ fn how_long_it_takes() {
                 }
                 ends.push(up.elapsed());
                 starts.push(app.says(down, LISTENING, ms(1000)) - down);
-                app.says(up, "4 words", ms(1000));
+                app.says(up, "3 words", ms(1000));
                 std::thread::sleep(ms(250));
             }
             let (_, slow_start) = spread(&format!("{what}, {way}: press to recording"), starts);
@@ -120,7 +120,7 @@ fn two_hundred_dictations_leave_nothing_behind() {
         target.clear();
         let (_, up) = hold(ms(400));
         wait_for("the text", ms(5000), || target.text(which) == SAID);
-        app.says(up, "4 words", ms(1000));
+        app.says(up, "3 words", ms(1000));
         if round == 20 {
             warm = Some(idle("after 20"));
         }
