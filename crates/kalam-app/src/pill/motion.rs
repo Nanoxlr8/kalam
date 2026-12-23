@@ -76,11 +76,11 @@ impl Ramp {
     }
 
     pub fn to(&mut self, target: f32, seconds: f32) {
-        self.to_after(target, seconds, 0.0);
+        self.aim_after(target, seconds, 0.0);
     }
 
     /// Starts moving after `delay` seconds.
-    pub fn to_after(&mut self, target: f32, seconds: f32, delay: f32) {
+    pub fn aim_after(&mut self, target: f32, seconds: f32, delay: f32) {
         if self.target != target {
             *self = Ramp { from: self.value(), target, progress: -delay / seconds, seconds };
         }
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn ramp_waits_then_moves_then_stops() {
         let mut ramp = Ramp::at(0.0);
-        ramp.to_after(1.0, 0.1, 0.05);
+        ramp.aim_after(1.0, 0.1, 0.05);
         ramp.step(0.04);
         assert_eq!(ramp.value(), 0.0);
         ramp.step(0.06);
