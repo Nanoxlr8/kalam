@@ -427,7 +427,8 @@ impl Scene {
         let hidden = ((first - at) / LINE).clamp(0.0, 1.0);
         let result = if hidden > 0.0 {
             let old = palette.ink_2.mix(palette.ink, 1.0 - hidden);
-            let stops = [(first - 1.0, old.faded(1.0 - hidden)), (first + 7.0, old), (bottom - LINE * 0.9, palette.ink)];
+            let stops =
+                [(first - 1.0, old.faded(1.0 - hidden)), (first + 7.0, old), (bottom - LINE * 0.9, palette.ink)];
             canvas.draw_text_shaded(text, *x, at, stops)
         } else {
             canvas.draw_text(text, *x, at, palette.ink);

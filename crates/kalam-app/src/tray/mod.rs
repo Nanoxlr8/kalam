@@ -196,9 +196,8 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
         })
     };
     // A bug in here must not take the program down: Windows would end the process.
-    let handled = inner.is_some_and(|inner| {
-        catch_unwind(AssertUnwindSafe(|| inner.handle(message, w, l))).unwrap_or(false)
-    });
+    let handled =
+        inner.is_some_and(|inner| catch_unwind(AssertUnwindSafe(|| inner.handle(message, w, l))).unwrap_or(false));
     if handled {
         return LRESULT(0);
     }

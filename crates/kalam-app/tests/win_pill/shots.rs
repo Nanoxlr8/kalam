@@ -60,8 +60,7 @@ impl Sheet {
     }
 
     fn png(&self) -> Result<Vec<u8>> {
-        let rows: Vec<u8> =
-            self.pixels.iter().flat_map(|p| [*p as u8, (*p >> 8) as u8, (*p >> 16) as u8]).collect();
+        let rows: Vec<u8> = self.pixels.iter().flat_map(|p| [*p as u8, (*p >> 8) as u8, (*p >> 16) as u8]).collect();
         // SAFETY: plain COM calls; the pixel buffer is as large as we say.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

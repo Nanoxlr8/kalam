@@ -4,13 +4,11 @@ use super::theme::text_scale;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayDevicesW, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, DISPLAY_DEVICEW, HMONITOR, MONITORINFOEXW,
-    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+    EnumDisplayDevicesW, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, DISPLAY_DEVICEW, HMONITOR,
+    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Shell::{
-    SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
-};
+use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, EDD_GET_DEVICE_INTERFACE_NAME, GWL_STYLE,
     WS_CAPTION,
@@ -88,8 +86,8 @@ fn describe(monitor: HMONITOR) -> Option<Screen> {
 fn stable_name(device: &[u16; 32]) -> String {
     let mut monitor = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
     // SAFETY: `device` ends with a zero, `monitor` says how large it is.
-    let known =
-        unsafe { EnumDisplayDevicesW(PCWSTR(device.as_ptr()), 0, &mut monitor, EDD_GET_DEVICE_INTERFACE_NAME) }.as_bool();
+    let known = unsafe { EnumDisplayDevicesW(PCWSTR(device.as_ptr()), 0, &mut monitor, EDD_GET_DEVICE_INTERFACE_NAME) }
+        .as_bool();
     let name = if known { from_wide(&monitor.DeviceID) } else { String::new() };
     if name.is_empty() {
         from_wide(device)

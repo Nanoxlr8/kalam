@@ -154,7 +154,10 @@ impl Lang {
                 self.pick("No answer in time. The recording is safe.", "مفيش رد في الوقت. التسجيل محفوظ.").into()
             }
             FailReason::Server(_) => self
-                .pick("The speech service had a problem. The recording is safe.", "خدمة الكلام فيها مشكلة. التسجيل محفوظ.")
+                .pick(
+                    "The speech service had a problem. The recording is safe.",
+                    "خدمة الكلام فيها مشكلة. التسجيل محفوظ.",
+                )
                 .into(),
             FailReason::Rejected(_) => {
                 self.pick("The result did not look like your words.", "اللي رجع مش شبه كلامك.").into()
@@ -165,7 +168,10 @@ impl Lang {
                 ["Could not open the microphone", "ما عرفتش أفتح المايك"],
             ),
             FailReason::MicBlocked => self
-                .pick("Windows blocks the microphone. Allow it in Privacy settings.", "ويندوز قافل المايك. اسمح بيه من إعدادات الخصوصية.")
+                .pick(
+                    "Windows blocks the microphone. Allow it in Privacy settings.",
+                    "ويندوز قافل المايك. اسمح بيه من إعدادات الخصوصية.",
+                )
                 .into(),
             FailReason::MicBusy(mic) => named(
                 mic,
@@ -198,9 +204,10 @@ impl Lang {
             HoldReason::UserMovedOn => {
                 self.pick("Not typed: you had moved on", "ما اتكتبش: كنت بدأت تكتب في مكان تاني")
             }
-            HoldReason::ModifiersHeld => {
-                self.pick("Not typed: Ctrl, Alt, Shift or Win stayed down", "ما اتكتبش: زرار Ctrl أو Alt أو Shift فضل مضغوط")
-            }
+            HoldReason::ModifiersHeld => self.pick(
+                "Not typed: Ctrl, Alt, Shift or Win stayed down",
+                "ما اتكتبش: زرار Ctrl أو Alt أو Shift فضل مضغوط",
+            ),
             HoldReason::CopyOnly => self.pick("Copied, not typed", "اتنسخ من غير كتابة"),
             HoldReason::Error => self.pick("Not typed. Your text is here.", "ما اتكتبش. النص موجود هنا."),
         }
@@ -212,15 +219,15 @@ impl Lang {
             HoldReason::Password => {
                 self.pick("This is a password box. Your text will wait here.", "دي خانة باسورد. النص هيستناك هنا.")
             }
-            HoldReason::ReadOnly => {
-                self.pick("This text can’t be edited. Your text will wait here.", "النص ده ما بيتعدلش. كلامك هيستناك هنا.")
-            }
+            HoldReason::ReadOnly => self
+                .pick("This text can’t be edited. Your text will wait here.", "النص ده ما بيتعدلش. كلامك هيستناك هنا."),
             HoldReason::Elevated => self.pick(
                 "This app runs as administrator. Your text will wait here.",
                 "البرنامج ده شغال كمسؤول. النص هيستناك هنا.",
             ),
             HoldReason::CopyOnly => self.pick("Your text will be copied, not typed.", "النص هيتنسخ من غير كتابة."),
-            _ => self.pick("No text box is selected. Your text will wait here.", "مش واقف في مكان كتابة. النص هيستناك هنا."),
+            _ => self
+                .pick("No text box is selected. Your text will wait here.", "مش واقف في مكان كتابة. النص هيستناك هنا."),
         }
     }
 
@@ -247,7 +254,8 @@ impl Lang {
     }
 
     pub fn tip(self, button: PillButton, recording: bool, key: &str) -> String {
-        let with_key = |text: &str, key: &str| if key.is_empty() { text.to_string() } else { format!("{text} ({key})") };
+        let with_key =
+            |text: &str, key: &str| if key.is_empty() { text.to_string() } else { format!("{text} ({key})") };
         match button {
             PillButton::Main if recording => with_key(self.pick("Stop and write", "وقّف واكتب"), key),
             PillButton::Main => with_key(self.pick("Dictate", "ابدأ الإملاء"), key),
