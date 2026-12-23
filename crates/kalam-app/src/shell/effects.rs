@@ -23,6 +23,14 @@ impl App {
             }
             Effect::StopCapture { id, tail } => self.capture.stop(id, tail),
             Effect::AbortCapture { id } => self.capture.abort(id),
+            Effect::Discard { id } => {
+                self.voiced.remove(&id);
+                self.disk.run(move |store| {
+                    if let Err(error) = store.delete(id) {
+                        log!("recording {id} not removed: {error}");
+                    }
+                });
+            }
             Effect::ReadContext { id, selection } => self.context.read(id, self.read_options(selection)),
             Effect::PrepareInsert { id } => self.insert.prepare(id),
 
