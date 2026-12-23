@@ -643,6 +643,8 @@ pub fn temp_folder(name: &str) -> std::path::PathBuf {
 /// A program with the class of its window; closed with everything it started.
 pub struct Program {
     child: Option<Child>,
+    /// The window belongs to a program that was already running; Windows Terminal may be the one our own shell lives in.
+    shared: bool,
     pub window: isize,
 }
 
@@ -653,7 +655,9 @@ impl Drop for Program {
         }
         // Edge hands over to a process that is not a child any more.
         let owner = win32::owner_of(self.window).1;
-        if owner != 0 && owner != std::process::id() {
+        if self.shared {
+            let _ = unsafe { PostMessageW(Some(win32::hwnd(self.window)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        } else if owner != 0 && owner != std::process::id() {
             let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &owner.to_string()]).output();
         }
         if let Some(child) = &mut self.child {
@@ -689,11 +693,13 @@ pub fn launch_from_shell(exe: &str, arguments: &str, class: PCWSTR) -> Program {
 
 fn wait_for_window(class: PCWSTR, start: impl FnOnce() -> Option<Child>) -> Program {
     let before = windows_of(class);
-    let mut program = Program { child: start(), window: 0 };
+    let mut program = Program { child: start(), shared: false, window: 0 };
     wait_for("the program's window", ms(40_000), || {
         program.window = windows_of(class).into_iter().find(|window| !before.contains(window)).unwrap_or(0);
         program.window != 0
     });
+    let owner = |window| win32::owner_of(window).1;
+    program.shared = before.iter().any(|window| owner(*window) == owner(program.window));
     to_front(program.window);
     program
 }
