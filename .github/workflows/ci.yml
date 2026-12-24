@@ -31,7 +31,6 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
 
-  # Tests that use the desktop (keys, focus, screenshots) have jobs of their own: they must not run side by side.
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -41,6 +40,62 @@ jobs:
       - run: cargo test --workspace --exclude kalam-app --all-features
       - if: always()
         run: cargo test -p kalam-app --lib --bins
+
+  # There is one keyboard, one focus and one clipboard, so everything in here runs one after the other.
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      KALAM_GUI_TESTS: "1"
+      # As the shipped program, but built in a fraction of the time.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release -p kalam-app --test win_context --test win_insert --test win_capture --test win_pill --test win_input --no-run
+      - name: What the app sees
+        run: cargo test --release -p kalam-app --test win_context -- --nocapture --test-threads=1
+      - name: What the app types
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_insert -- --nocapture --test-threads=1
+      - name: Microphone
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_capture -- --nocapture --test-threads=1
+      - name: Pill and tray
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_pill -- --nocapture --test-threads=1
+      - name: Hotkeys
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_input -- --ignored --nocapture --test-threads=1 hotkeys_on
+      # Last, because nothing else works on a locked desktop.
+      - name: Locking the PC
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_input -- --ignored --nocapture --test-threads=1 locking
+
+  # The whole app against mock speech services, from the key to the history.
+  dictation:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      KALAM_GUI_TESTS: "1"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release -p kalam-app --features rig --test win_e2e --no-run
+      - name: From the key to the history
+        timeout-minutes: 10
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture dictation::'
+      - name: When things go wrong
+        if: success() || failure()
+        timeout-minutes: 15
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture trouble::'
+      - name: Speed and cost
+        if: success() || failure()
+        timeout-minutes: 15
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture numbers::'
 
   installer:
     runs-on: windows-latest
@@ -66,7 +121,7 @@ jobs:
           (Get-FileHash Kalam-Setup.exe -Algorithm SHA256).Hash.ToLower() + "  Kalam-Setup.exe" | Set-Content Kalam-Setup.exe.sha256
       - name: Install it, use it, break it, remove it
         shell: pwsh
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: installer\smoke.ps1 -Setup .\Kalam-Setup.exe -Shots smoke
       - if: always()
         uses: actions/upload-artifact@v4

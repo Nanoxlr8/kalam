@@ -1,16 +1,17 @@
-name: Offline engine on Windows
+# Only when the offline engine changes: it downloads and runs the real model, about a gigabyte.
+name: Offline engine
 on:
   push:
-    branches: ["claude/**"]
+    branches: ["main", "claude/**"]
     paths:
       - "crates/kalam-engine/src/local/**"
       - "crates/kalam-engine/tests/local.rs"
-      - ".github/workflows/win-local.yml"
+      - ".github/workflows/offline.yml"
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: win-local
+  group: offline
   cancel-in-progress: false
 jobs:
   local:
@@ -19,12 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - name: Unit tests
-        run: "cargo test -p kalam-engine --lib local::"
-        timeout-minutes: 12
-      - name: Processes that crash, hang and lie
-        run: cargo test -p kalam-engine --test local
-        timeout-minutes: 5
       - uses: actions/cache@v4
         with:
           path: offline-model
