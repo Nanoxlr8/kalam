@@ -4,7 +4,7 @@
 
 اتكلم بدل ما تكتب، في أي برنامج على ويندوز. دوس **F8** واتكلم عربي أو إنجليزي أو الاتنين في جملة واحدة، وسيب الزرار: الكلام بيتكتب مكان المؤشر.
 
-- **التثبيت:** نزّل `Kalam-Setup.exe` من [صفحة الإصدارات](../../releases) وشغّله. الملف مش موقّع، فلو ويندوز قال إن البرنامج مش معروف: **More info** وبعدها **Run anyway**.
+- **التثبيت:** افتح آخر تشغيل ناجح في [صفحة CI](../../actions/workflows/ci.yml?query=is%3Asuccess) وانت داخل بحسابك على GitHub، ونزّل **Kalam-Setup** من تحت، وفك الضغط وشغّل `Kalam-Setup.exe`. الملف مش موقّع، فلو ويندوز قال إن البرنامج مش معروف: **More info** وبعدها **Run anyway**.
 - **المفتاح:** كلام بيطلب منك أول مرة مفتاح مجاني من جوجل، وبيوريك تجيبه إزاي.
 - **الخصوصية:** مع المفتاح المجاني جوجل ممكن تستخدم التسجيلات لتحسين منتجاتها، وممكن ناس تراجعها. لشغل العملاء استخدم مفتاح مدفوع أو المحرك اللي بيشتغل على جهازك من غير نت.
 - **لو كنت بتستخدم كلام 1:** ثبّت فوقه، وسجلك وقاموسك وإعداداتك هيفضلوا زي ما هم.
@@ -37,8 +37,8 @@ Talk instead of typing, in any Windows app. Hold **F8**, speak Arabic, English o
 
 You need 64-bit Windows 10 (version 1809) or newer.
 
-1. Download `Kalam-Setup.exe` from the [releases page](../../releases) and run it. It needs no administrator password.
-2. The installer is not signed, so Windows SmartScreen may say it does not know it. Choose **More info**, then **Run anyway**. The `.sha256` file next to it lets you check the download.
+1. Signed in to GitHub, open the newest green run on the [CI page](../../actions/workflows/ci.yml?query=is%3Asuccess) and download **Kalam-Setup** under *Artifacts*. Unzip it and run `Kalam-Setup.exe`. It needs no administrator password.
+2. The installer is not signed, so Windows SmartScreen may say it does not know it. Choose **More info**, then **Run anyway**. The `.sha256` file in the same zip lets you check the download.
 3. Kalam asks for a free Gemini key and shows you how to get one at [Google AI Studio](https://aistudio.google.com/apikey).
 
 Coming from Kalam 1? Install over it. History, dictionary, snippets, settings and key are taken over, and the old one is stopped so that two do not type at once.
