@@ -252,20 +252,22 @@
 
   K.engineName = (id) => (K.has(`engine_${id}`) ? t(`engine_${id}`) : id);
 
-  /** FailReason -> what happened, in the user's language. `detail` carries seconds, a microphone name or a server text. */
+  /** `detail` carries seconds, a microphone name or a server text. */
   K.failText = (reason) => {
     if (!reason) return t('fail_internal');
     const { code, detail } = reason;
     if (code === 'rate_limited') return detail ? t('fail_rate_limited', { n: detail }) : t('fail_rate_limited_soon');
-    if (code === 'mic_unavailable' || code === 'mic_silent') return detail ? t(`fail_${code}`, { mic: detail }) : t(`fail_${code}_unnamed`);
-    return K.has(`fail_${code}`) ? t(`fail_${code}`) : t('fail_internal');
+    return K.has(`fail_${code}`) ? t(`fail_${code}`, { mic: detail || t('the_mic') }) : t('fail_internal');
   };
 
-  /** The one step that can fix this failure, as a button, or null. */
+  K.micPrivacy = () => K.button(t('mic_privacy'), () => K.ask('open', { what: 'mic_privacy' }), { iconName: 'external' });
+
+  /** The one step that can fix it, as a button. */
   K.failFix = (reason) => {
     const code = reason && reason.code;
-    if (code === 'no_api_key' || code === 'bad_api_key') return K.button(t('open_keys'), () => K.goto('settings', 'engines'));
-    if (code === 'mic_unavailable' || code === 'mic_silent') return K.button(t('check_mic'), () => K.goto('settings', 'dictation'));
+    if (/api_key$/.test(code)) return K.button(t('open_keys'), () => K.goto('settings', 'engines'));
+    if (code === 'mic_blocked') return K.micPrivacy();
+    if (/^mic_/.test(code)) return K.button(t('check_mic'), () => K.goto('settings', 'dictation'));
     return null;
   };
 

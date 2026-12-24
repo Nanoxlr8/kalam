@@ -65,7 +65,7 @@ const SETTINGS = {
   snippets: listOf({ trigger: (v) => v.trim() !== '', text: (v) => v.trim() !== '' }), replacements: listOf({ from: (v) => v.trim() !== '', to: (v) => v.trim() !== '' }),
   vocabulary: (v) => Array.isArray(v) && v.every((word) => typeof word === 'string' && word.trim() === word && word !== ''),
   engine_order: (v) => Array.isArray(v) && v.length === new Set(v).size && v.every(oneOf('gemini-live', 'gemini-clip', 'gemini-flash', 'elevenlabs', 'groq', 'local')),
-  ui_lang: oneOf('ar', 'en'), ui_theme: oneOf('light', 'dark', 'system'), pill: oneOf('always', 'while_dictating'), pill_pos: orNull(Array.isArray),
+  ui_lang: oneOf('ar', 'en'), ui_theme: oneOf('light', 'dark', 'system'), pill: oneOf('always', 'while_dictating'), pill_pos: orNull(Array.isArray), pill_places: is('object'), sound_volume: (v) => whole(v) && v <= 100,
 };
 const patch = (v) => Object.keys(v).length > 0 && Object.entries(v).every(([key, value]) => SETTINGS[key] && SETTINGS[key](value));
 

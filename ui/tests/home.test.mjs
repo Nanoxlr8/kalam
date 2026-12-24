@@ -103,7 +103,7 @@ test('a failure stays on screen with the reason and Try again; the last good tex
 test('every failure has words, and the ones the user can fix have a button to the right place (R26)', async () => {
   const page = await home();
   await ready(page);
-  const codes = ['no_speech', 'no_api_key', 'bad_api_key', 'rate_limited', 'mic_unavailable', 'mic_silent', 'offline', 'timeout', 'server', 'rejected', 'internal'];
+  const codes = ['no_speech', 'no_api_key', 'bad_api_key', 'rate_limited', 'mic_unavailable', 'mic_blocked', 'mic_busy', 'mic_silent', 'offline', 'timeout', 'server', 'rejected', 'internal'];
   const generic = page.words.fail_internal;
   for (const code of codes) {
     await page.app('row', newRow(6000, { status: 'failed', error: { code, detail: code === 'rate_limited' ? 30 : 'Yeti' } }));
@@ -117,6 +117,10 @@ test('every failure has words, and the ones the user can fix have a button to th
   await page.app('row', newRow(6001, { status: 'failed', error: { code: 'mic_silent', detail: 'Yeti' } }));
   await page.locator('.notices').getByRole('button', { name: page.words.check_mic }).click();
   assert.equal(await page.getAttribute('#tab-dictation', 'aria-selected'), 'true');
+  await page.go('home');
+  await page.app('row', newRow(6002, { status: 'failed', error: { code: 'mic_blocked' } }));
+  await page.locator('.notices').getByRole('button', { name: page.words.mic_privacy }).click();
+  assert.deepEqual(await page.sent('open'), [{ what: 'mic_privacy' }]);
   await page.done();
 });
 

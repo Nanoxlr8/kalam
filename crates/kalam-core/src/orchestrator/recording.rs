@@ -337,8 +337,9 @@ impl Orchestrator {
         if job.has_audio() {
             self.finish_recording(id, Some(peak));
         } else {
+            let mic = job.mic.clone();
             self.out.push(Effect::EngineCancel { id });
-            self.fail(id, FailReason::MicUnavailable("it closed before any sound arrived".into()));
+            self.fail(id, FailReason::MicUnavailable(mic));
         }
     }
 
@@ -388,8 +389,9 @@ impl Orchestrator {
                 self.finish_recording(id, None);
             }
             _ => {
+                let mic = job.mic.clone();
                 self.out.extend([Effect::AbortCapture { id }, Effect::EngineCancel { id }]);
-                self.fail(id, FailReason::MicUnavailable("it did not deliver any sound".into()));
+                self.fail(id, FailReason::MicUnavailable(mic));
             }
         }
     }

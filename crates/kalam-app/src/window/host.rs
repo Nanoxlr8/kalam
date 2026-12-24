@@ -60,6 +60,11 @@ impl Remote {
     }
 }
 
+/// This window cannot be reached any more. The user may have opened a new one meanwhile; that one stays.
+fn forget(live: &mut Option<Remote>, own: &Remote) {
+    live.take_if(|remote| Arc::ptr_eq(&remote.inbox, &own.inbox));
+}
+
 pub(super) struct Setup {
     pub look: Look,
     pub placement: Option<Placement>,
@@ -88,7 +93,7 @@ fn host() -> Option<Rc<Host>> {
 
 /// Body of the window's thread.
 pub(super) fn run(setup: Setup, remote: Remote) {
-    let (live, on_event) = (setup.live.clone(), setup.on_event.clone());
+    let (live, own, on_event) = (setup.live.clone(), remote.clone(), setup.on_event.clone());
     // SAFETY: balanced with CoUninitialize below; everything made in between is dropped before it.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     if let Err(error) = show_and_wait(setup, remote) {
@@ -96,7 +101,7 @@ pub(super) fn run(setup: Setup, remote: Remote) {
         on_event(WindowEvent::Failed(error.message()));
     }
     HOST.with(|host| host.borrow_mut().take());
-    *lock(&live) = None;
+    forget(&mut lock(&live), &own);
     if com {
         unsafe { CoUninitialize() };
     }
@@ -295,9 +300,12 @@ impl Host {
     }
 
     fn close(&self, hwnd: HWND) {
-        // From here on `MainWindow::open` starts a new one.
-        *lock(&self.live) = None;
-        (self.on_event)(WindowEvent::Closed(placement(hwnd)));
+        // From here on `MainWindow::open` starts a new one. It waits for the lock, so that this news comes first.
+        {
+            let mut live = lock(&self.live);
+            (self.on_event)(WindowEvent::Closed(placement(hwnd)));
+            forget(&mut live, &self.remote);
+        }
         self.web.resized(true);
         // SAFETY: our own window, on its own thread.
         unsafe {
@@ -330,4 +338,19 @@ fn placement(hwnd: HWND) -> Placement {
     // While maximised or minimised, the size to go back to.
     let normal = if place.showCmd == SW_SHOWNORMAL.0 as u32 { rect } else { place.rcNormalPosition };
     Placement { rect: [normal.left, normal.top, normal.right - normal.left, normal.bottom - normal.top], maximized }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_ends_late_does_not_cut_off_the_one_opened_after_it() {
+        let (old, new) = (Remote::default(), Remote::default());
+        let mut live = Some(new.clone());
+        forget(&mut live, &old);
+        assert!(live.is_some());
+        forget(&mut live, &new);
+        assert!(live.is_none());
+    }
 }

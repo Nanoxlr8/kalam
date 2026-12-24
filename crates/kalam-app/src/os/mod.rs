@@ -1,6 +1,7 @@
 //! Small Windows helpers that belong to no worker.
 use std::path::{Path, PathBuf};
 use windows::core::{w, HSTRING, PCWSTR};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND, SW_SHOWNORMAL};
 
@@ -62,11 +63,20 @@ impl Folders {
     }
 }
 
-/// Opens a folder or a web address the way a double click would.
+/// Opens a folder or a web address the way a double click would. On a thread of its own: a browser that is slow to start,
+/// or a folder on a sleeping disk, can keep this call for many seconds.
 pub fn open(what: &str) {
     let (verb, what) = (HSTRING::from("open"), HSTRING::from(what));
-    // SAFETY: both strings outlive the call.
-    unsafe { ShellExecuteW(None, &verb, &what, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    std::thread::spawn(move || {
+        // SAFETY: both strings outlive the call; COM, which some handlers need, is given back at the end.
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            ShellExecuteW(None, &verb, &what, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+            if com {
+                CoUninitialize();
+            }
+        }
+    });
 }
 
 pub fn open_folder(path: &Path) {

@@ -23,12 +23,7 @@ fn main() {
         return keepalive::check(&folders.local);
     }
     let hidden = option == autostart::HIDDEN;
-    let Some(_only) = instance::claim() else {
-        if !hidden {
-            instance::tell(false);
-        }
-        return;
-    };
+    let Some(_only) = instance::claim_or_tell(hidden) else { return };
     keepalive::started(&folders.local);
     if let Err(error) = kalam_app::shell::run(folders, hidden) {
         kalam_app::log!("stopped: {error}");

@@ -1035,20 +1035,33 @@ fn an_engine_that_hears_no_words_in_real_speech_is_not_believed() {
 
 #[test]
 fn a_microphone_that_cannot_open_says_so() {
+    for reason in [FailReason::MicUnavailable("USB mic".into()), FailReason::MicBusy("USB mic".into()), FailReason::MicBlocked] {
+        let mut rig = Rig::new();
+        rig.down();
+        rig.wait(100).input(Input::CaptureFailed { id: 100, reason: reason.clone() });
+        assert_eq!((rig.pill.phase, rig.pill.message.clone()), (PillPhase::Error, PillMessage::Fail(reason)));
+        assert!(rig.did(|e| matches!(e, Effect::Sound(Sound::Error))));
+        assert!(!rig.esc);
+        rig.click(PillButton::OpenWindow);
+        assert!(
+            rig.did(|e| matches!(e, Effect::OpenWindow { page } if page == "settings")),
+            "where the microphone is chosen"
+        );
+        rig.wait(6100);
+        rig.assert_at_rest();
+    }
+}
+
+/// The pill and the page put the name into "Could not open {}", so nothing else may stand there.
+#[test]
+fn a_microphone_that_closes_at_once_has_no_made_up_name() {
     let mut rig = Rig::new();
     rig.down();
-    let reason = FailReason::MicUnavailable("in use".into());
-    rig.wait(100).input(Input::CaptureFailed { id: 100, reason: reason.clone() });
-    assert_eq!((rig.pill.phase, rig.pill.message.clone()), (PillPhase::Error, PillMessage::Fail(reason)));
-    assert!(rig.did(|e| matches!(e, Effect::Sound(Sound::Error))));
-    assert!(!rig.esc);
-    rig.click(PillButton::OpenWindow);
-    assert!(
-        rig.did(|e| matches!(e, Effect::OpenWindow { page } if page == "settings")),
-        "where the microphone is chosen"
-    );
-    rig.wait(6100);
-    rig.assert_at_rest();
+    rig.wait(100).input(Input::CaptureEnded { id: 100, voiced_secs: 0.0, total_secs: 0.0, peak: 0.0 });
+    assert_eq!(rig.pill.message, PillMessage::Fail(FailReason::MicUnavailable(String::new())));
+    rig.down();
+    rig.wait(4000);
+    assert_eq!(rig.pill.message, PillMessage::Fail(FailReason::MicUnavailable(String::new())), "it never opened");
 }
 
 // --- where the text goes

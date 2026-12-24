@@ -18,13 +18,20 @@ const { en, ar } = sandbox.window.KalamStrings;
 const forms = (entry) => (typeof entry === 'string' ? [entry] : Object.values(entry));
 const holes = (entry) => [...new Set(forms(entry).flatMap((text) => text.match(/\{\w+\}/g) || []))].sort();
 
+/** The names a Rust enum has in JSON: `MicBusy(String)` -> `mic_busy`. */
+const variants = (name) => {
+  const types = fs.readFileSync(path.join(UI, '../crates/kalam-core/src/types.rs'), 'utf8');
+  const body = types.match(new RegExp(`pub enum ${name} \\{(.*?)\\n\\}`, 's'))[1];
+  return [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, variant]) => variant.replace(/(?<!^)[A-Z]/g, '_$&').toLowerCase());
+};
+
 /** Keys the code builds from a value: prefix -> every ending the contract allows. */
 const BUILT = {
   mode_: ['smart', 'exact', 'rewrite', 'smart_note', 'exact_note', 'rewrite_note'],
   phase_: ['idle', 'arming', 'listening', 'working', 'done', 'held', 'notice', 'error'], hero_: ['arming', 'listening', 'working', 'held', 'error'],
   dialect_: ['egyptian', 'gulf', 'levantine', 'msa', 'auto'], method_: ['auto', 'paste', 'type', 'copy_only'],
-  held_: ['target_gone', 'no_text_field', 'password', 'read_only', 'elevated', 'target_busy', 'user_moved_on', 'modifiers_held', 'copy_only', 'error'],
-  fail_: ['no_speech', 'no_api_key', 'bad_api_key', 'rate_limited', 'offline', 'timeout', 'server', 'rejected', 'mic_unavailable', 'mic_silent', 'mic_unavailable_unnamed', 'mic_silent_unnamed', 'internal'],
+  held_: variants('HoldReason'),
+  fail_: variants('FailReason'),
   engine_: ['gemini-live', 'gemini-clip', 'gemini-flash', 'elevenlabs', 'groq', 'local'].flatMap((id) => [id, `${id}_note`]),
   hotkey_: ['in_use', 'reserved', 'types_text', 'duplicate'], limit_: ['rpd', 'rpm', 'tpm'], provider_: ['gemini', 'elevenlabs', 'groq'].flatMap((name) => [name, `${name}_note`]),
   tab_: ['dictation', 'engines', 'typing', 'privacy', 'look', 'data'], theme_to_: ['dark', 'light'],

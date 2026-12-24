@@ -149,17 +149,13 @@ impl App {
         });
     }
 
-    /// Saves the change, then everything that depends on settings hears about it through `Event::Settings`.
+    /// Everything that depends on settings hears about the change through `Event::Settings`, also when the disk is full:
+    /// it is then in force until Kalam closes.
     pub(super) fn change_settings(&self, patch: Value, reply_to: Option<CallId>) {
         let (page, queue) = (self.page.clone(), self.queue.clone());
         self.disk.run(move |store| {
-            let answer = match store.patch_settings(&patch) {
-                Ok(settings) => {
-                    queue.send(Event::Settings(Box::new(settings.clone())));
-                    Ok(json!(settings))
-                }
-                Err(error) => Err(error.to_string()),
-            };
+            let answer = store.patch_settings(&patch).map(|settings| json!(settings)).map_err(|error| error.to_string());
+            queue.send(Event::Settings(Box::new(store.settings.clone())));
             match reply_to {
                 Some(id) => page.reply(id, answer),
                 // From the pill or the tray: the page has not seen it yet.
@@ -171,12 +167,13 @@ impl App {
     fn save_key(&self, id: CallId, provider: String, key: String) {
         let queue = self.queue.clone();
         self.ask_disk(id, move |store| {
-            if key.trim().is_empty() {
-                store.secrets.remove(&provider)?;
-            } else {
-                store.secrets.save(&provider, key.trim())?;
-            }
+            let saved = match key.trim() {
+                "" => store.secrets.remove(&provider),
+                key => store.secrets.save(&provider, key),
+            };
+            // A key that could not be written down still works until Kalam closes.
             queue.send(Event::Keys(super::keys_of(store)));
+            saved?;
             Ok(json!(store.secrets.states()))
         });
     }

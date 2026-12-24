@@ -95,7 +95,7 @@ window.KalamMock = (() => {
     vocabulary: ['ZATCA', 'VAT', 'trial balance', 'invoice', 'journal entry', 'Qoyod', 'قيود'],
     replacements: [{ from: 'ميتنج', to: 'meeting' }, { from: 'زاتكا', to: 'ZATCA' }],
     latinize_loanwords: true, engine_order: [], race_backup: true, keep_audio_days: 7, keep_history: true,
-    ui_lang: query.get('lang') || 'en', ui_theme: query.get('theme') || 'dark', pill: 'always', pill_pos: [960, 1010], sounds: true, autostart: true, onboarded: !query.has('onboard'),
+    ui_lang: query.get('lang') || 'en', ui_theme: query.get('theme') || 'dark', pill: 'always', pill_pos: [960, 1010], pill_places: {}, sounds: true, sound_volume: 50, autostart: true, onboarded: !query.has('onboard'),
   };
   if (query.has('empty')) Object.assign(mock.settings, { snippets: [], vocabulary: [], replacements: [], app_rules: [] });
 

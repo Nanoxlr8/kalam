@@ -213,13 +213,8 @@ impl App {
         self.input.set_hotkeys(Hotkeys::from(settings));
         self.capture.set_mic(MicChoice::from(settings));
         self.engine.configure(engine_config(settings, &self.keys, &self.folders));
-        let on = settings.autostart;
-        std::thread::spawn(move || {
-            if let Err(error) = os::autostart::set(on) {
-                log!("start with Windows: {error}");
-            }
-            keepalive::set(on);
-        });
+        // Fails only if the thread is gone, and then there is nobody to tell.
+        let _ = self.autostart.send(settings.autostart);
         self.refresh_look();
     }
 

@@ -387,6 +387,17 @@ mod tests {
     }
 
     #[test]
+    fn on_a_full_disk_a_change_is_reported_but_used_until_the_app_closes() {
+        let dir = TempDir::new();
+        let mut store = open(&dir);
+        // Nothing can be written over a folder.
+        let _ = fs::remove_file(dir.join("settings.json"));
+        fs::create_dir_all(dir.join("settings.json/in the way")).unwrap();
+        assert!(store.patch_settings(&json!({"hotkey": "f9"})).is_err());
+        assert_eq!(store.settings.hotkey, "f9");
+    }
+
+    #[test]
     fn ids_are_new_whatever_was_left_behind() {
         let dir = TempDir::new();
         let mut store = open(&dir);

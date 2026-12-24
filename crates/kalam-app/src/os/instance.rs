@@ -1,4 +1,5 @@
 //! One Kalam per user. Starting it again just opens the window of the one that is running.
+use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
@@ -28,6 +29,24 @@ pub fn claim() -> Option<Only> {
     }
 }
 
+/// For a Kalam that is quitting to finish, or for one that has just started to become reachable.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// None = Kalam is running already, and was asked to show its window unless this start is a `hidden` one.
+pub fn claim_or_tell(hidden: bool) -> Option<Only> {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        if let Some(only) = claim() {
+            return Some(only);
+        }
+        let reached = if hidden { running().is_some() } else { tell(false) };
+        if reached || Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// The message with which a second start asks the first one to open its window (`wparam` 0) or to quit (`wparam` 1).
 pub fn message() -> u32 {
     // SAFETY: a constant name.
@@ -50,4 +69,26 @@ pub fn tell(quit: bool) -> bool {
 pub fn running() -> Option<HWND> {
     // SAFETY: a constant class name.
     unsafe { FindWindowW(WINDOW_CLASS, PCWSTR::null()).ok() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    /// Quit, and at once started again: the old one is still writing its last file.
+    #[test]
+    fn a_start_waits_for_one_that_is_quitting() {
+        let (ready, is_ready) = channel();
+        let old = std::thread::spawn(move || {
+            let only = claim().expect("no other Kalam during this test");
+            ready.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            drop(only);
+        });
+        is_ready.recv().unwrap();
+        assert!(claim().is_none());
+        assert!(claim_or_tell(false).is_some());
+        old.join().unwrap();
+    }
 }

@@ -73,8 +73,9 @@ window.KalamStrings = {
     fail_rate_limited: { one: 'Free limit reached. Try again in {n} second.', other: 'Free limit reached. Try again in {n} seconds.' }, fail_rate_limited_soon: 'Free limit reached. Try again in a little while.',
     fail_offline: 'No internet. The recording is safe.', fail_timeout: 'No engine answered in time. The recording is safe.', fail_server: 'The speech service had a problem. The recording is safe.',
     fail_rejected: 'The result did not look like your words, so it was not typed.',
-    fail_mic_unavailable: 'Could not open {mic}', fail_mic_unavailable_unnamed: 'Could not open the microphone',
-    fail_mic_silent: '{mic} gave no sound', fail_mic_silent_unnamed: 'The microphone gave no sound', fail_internal: 'Something went wrong. The recording is safe.',
+    fail_mic_unavailable: 'Could not open {mic}',
+    fail_mic_blocked: 'Windows blocks the microphone', fail_mic_busy: 'Another app is using {mic}',
+    fail_mic_silent: 'No sound from {mic}', the_mic: 'the microphone', fail_internal: 'Something went wrong. The recording is safe.',
     open_keys: 'Open keys', check_mic: 'Check microphone',
 
     // snippets
@@ -159,7 +160,7 @@ window.KalamStrings = {
     language: 'Language', theme: 'Theme', theme_system: 'Windows', theme_light: 'Light', theme_dark: 'Dark',
     pill: 'The pill on screen', pill_when: 'Show it', pill_when_note: 'The small floating bar that shows Kalam is listening.', pill_always: 'Always', pill_while: 'While dictating',
     pill_place: 'Place', pill_place_note: 'Drag the pill anywhere. It never steals focus from your work.', pill_reset: 'Back to its first place',
-    sounds: 'Sounds', sounds_note: 'A soft tone when listening starts and ends.',
+    sounds: 'Sounds', sounds_note: 'A soft tone when listening starts and ends.', sound_volume: 'Volume',
     startup: 'Startup', autostart: 'Start with Windows and keep running', autostart_note: 'Starts quietly, and comes back by itself if anything but Quit closes it.', autostart_blocked: 'Windows is blocking this. Turn Kalam on in Task Manager, under Startup apps.',
 
     export: 'Save a copy of my settings', export_note: 'Snippets, dictionary, app rules and settings in one file. Keys are not included.', export_button: 'Export', exported: 'File saved',
@@ -251,8 +252,9 @@ window.KalamStrings = {
     fail_rate_limited: { one: 'وصلت للحد المجاني. جرّب بعد ثانية.', two: 'وصلت للحد المجاني. جرّب بعد ثانيتين.', few: 'وصلت للحد المجاني. جرّب بعد {n} ثواني.', other: 'وصلت للحد المجاني. جرّب بعد {n} ثانية.' }, fail_rate_limited_soon: 'وصلت للحد المجاني. جرّب كمان شوية.',
     fail_offline: 'مفيش نت. التسجيل محفوظ.', fail_timeout: 'مفيش محرك رد في الوقت. التسجيل محفوظ.', fail_server: 'خدمة الكلام فيها مشكلة. التسجيل محفوظ.',
     fail_rejected: 'اللي رجع مش شبه كلامك، فما اتكتبش.',
-    fail_mic_unavailable: 'ما عرفتش أفتح {mic}', fail_mic_unavailable_unnamed: 'ما عرفتش أفتح المايك',
-    fail_mic_silent: 'مفيش صوت جاي من {mic}', fail_mic_silent_unnamed: 'مفيش صوت جاي من المايك', fail_internal: 'حصلت مشكلة. التسجيل محفوظ.',
+    fail_mic_unavailable: 'ما عرفتش أفتح {mic}',
+    fail_mic_blocked: 'ويندوز قافل المايك', fail_mic_busy: 'برنامج تاني ماسك {mic}',
+    fail_mic_silent: 'مفيش صوت جاي من {mic}', the_mic: 'المايك', fail_internal: 'حصلت مشكلة. التسجيل محفوظ.',
     open_keys: 'افتح المفاتيح', check_mic: 'راجع المايك',
 
     // snippets
@@ -337,7 +339,7 @@ window.KalamStrings = {
     language: 'اللغة', theme: 'الألوان', theme_system: 'زي ويندوز', theme_light: 'فاتح', theme_dark: 'غامق',
     pill: 'الشريط الصغير على الشاشة', pill_when: 'يظهر', pill_when_note: 'الشريط الصغير اللي بيوريك إن كلام سامعك.', pill_always: 'دايمًا', pill_while: 'وقت الإملاء بس',
     pill_place: 'مكانه', pill_place_note: 'اسحبه في أي مكان. عمره ما بيقطع عليك شغلك.', pill_reset: 'رجّعه مكانه الأول',
-    sounds: 'الأصوات', sounds_note: 'نغمة خفيفة مع بداية التسجيل ونهايته.',
+    sounds: 'الأصوات', sounds_note: 'نغمة خفيفة مع بداية التسجيل ونهايته.', sound_volume: 'علوّ الصوت',
     startup: 'بداية التشغيل', autostart: 'يفتح مع ويندوز ويفضل شغال', autostart_note: 'بيفتح في هدوء، ولو اتقفل من غير ما تختار «خروج» بيرجع لوحده.', autostart_blocked: 'ويندوز مانع ده. شغّل كلام من Task Manager، من صفحة Startup apps.',
 
     export: 'احفظ نسخة من إعداداتي', export_note: 'الاختصارات والقاموس وقواعد البرامج والإعدادات في ملف واحد. المفاتيح مش معاهم.', export_button: 'تصدير', exported: 'الملف اتحفظ',

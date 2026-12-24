@@ -45,6 +45,7 @@ test('every list and choice saves the value the app knows', async () => {
   const page = await settings('dictation');
   const selects = [
     ['dictation', 'dialect', 'dialect', 'gulf', 'gulf'], ['dictation', 'max_minutes', 'max_minutes', '30', 30], ['typing', 'method', 'insert_method', 'type', 'type'], ['privacy', 'keep_audio', 'keep_audio_days', '0', 0],
+    ['look', 'sound_volume', 'sound_volume', '25', 25],
   ];
   for (const [tab, title, key, pick, value] of selects) {
     await page.click(`#tab-${tab}`);
@@ -77,8 +78,10 @@ test('an unusual number from an older version stays in the list', async () => {
 test('the pill goes back to its first place, and the button rests when it is there', async () => {
   const page = await settings('look');
   const button = page.getByRole('button', { name: page.words.pill_reset });
+  await page.app('settings', { ...(await page.evaluate(() => window.KalamMock.settings)), pill_places: { screen: [0.5, 0.5] } });
   await button.click();
   await settled(page, 'pill_pos', null);
+  assert.deepEqual(await lastPatch(page), { pill_pos: null, pill_places: {} }, 'on every screen');
   assert.equal(await button.isDisabled(), true);
   await page.done();
 });

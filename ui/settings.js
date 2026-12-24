@@ -111,7 +111,7 @@
 
   function micWarning() {
     const mics = K.state.mics || [];
-    if (!mics.length) return K.note('warn', t('mic_none'), K.button(t('mic_privacy'), () => K.ask('open', { what: 'mic_privacy' }), { iconName: 'external' }));
+    if (!mics.length) return K.note('warn', t('mic_none'), K.micPrivacy());
     const chosen = mics.find((mic) => (read('mic_id') ? mic.id === read('mic_id') : mic.is_default));
     if (!chosen && read('mic_id')) return K.note('warn', t('mic_missing', { mic: read('mic_name') || t('mic_unknown') }));
     if (chosen && chosen.bluetooth) return K.note('info', t('mic_bluetooth'));
@@ -452,7 +452,8 @@
       K.group(t('pill'),
         choiceLine(ctx, 'pill', t('pill_when'), t('pill_when_note'), [['always', t('pill_always')], ['while_dictating', t('pill_while')]]),
         pillPlace(ctx),
-        switchLine(ctx, 'sounds', t('sounds'), t('sounds_note'))),
+        switchLine(ctx, 'sounds', t('sounds'), t('sounds_note')),
+        numberLine(ctx, 'sound_volume', t('sound_volume'), null, [10, 25, 50, 75, 100], (n) => `${n}%`)),
       K.group(t('startup'), switchLine(ctx, 'autostart', t('autostart'), t('autostart_note'),
         K.state.autostart_blocked && K.note('warn', t('autostart_blocked')))),
     ],
@@ -476,8 +477,8 @@
   }
 
   function pillPlace(ctx) {
-    const button = K.button(t('pill_reset'), () => K.save({ pill_pos: null }));
-    const draw = () => { button.disabled = !read('pill_pos'); };
+    const button = K.button(t('pill_reset'), () => K.save({ pill_pos: null, pill_places: {} }));
+    const draw = () => { button.disabled = !read('pill_pos') && !Object.keys(read('pill_places')).length; };
     draw();
     ctx.on('settings', draw);
     return K.row(t('pill_place'), t('pill_place_note'), button);

@@ -16,6 +16,7 @@ use kalam_engine::{Engine, EngineConfig, EngineEvent, EngineHealth, Keys, LocalM
 use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -94,6 +95,8 @@ pub struct App {
     window_visible: bool,
     last_level: Instant,
     paused: bool,
+    /// "Start with Windows", for the thread that sets it up.
+    autostart: Sender<bool>,
     housekept: Instant,
     /// Speech seconds of recordings, for "Retry".
     voiced: HashMap<u64, f32>,
@@ -131,6 +134,9 @@ pub fn run(folders: Folders, hidden: bool) -> Result<(), Error> {
             DispatchMessageW(&message);
         }
     }
+    // Nobody reads its messages any more, so a new start must not find it: it waits for us instead.
+    // SAFETY: made above, on this thread.
+    let _ = unsafe { DestroyWindow(hwnd) };
     // Whatever a driver or another program does, quitting ends.
     std::thread::spawn(|| {
         std::thread::sleep(PATIENCE);
@@ -303,6 +309,7 @@ impl App {
             window_visible: false,
             last_level: started,
             paused: false,
+            autostart: latest(set_autostart),
             housekept: started,
             voiced: HashMap::new(),
             queue,
@@ -388,6 +395,31 @@ impl App {
     }
 }
 
+/// Writes to the registry and talks to a Windows service, which can take a while.
+fn set_autostart(on: bool) {
+    if let Err(error) = os::autostart::set(on) {
+        log!("start with Windows: {error}");
+    }
+    keepalive::set(on);
+}
+
+/// A thread that brings something to the value it was last sent. Values that are out of date or change nothing are
+/// skipped, and two are never worked on at the same time.
+fn latest<T: Clone + PartialEq + Send + 'static>(apply: impl Fn(T) + Send + 'static) -> Sender<T> {
+    let (sender, values) = channel::<T>();
+    std::thread::spawn(move || {
+        let mut now = None;
+        while let Ok(value) = values.recv() {
+            let value = values.try_iter().last().unwrap_or(value);
+            if now.as_ref() != Some(&value) {
+                apply(value.clone());
+                now = Some(value);
+            }
+        }
+    });
+    sender
+}
+
 fn engine_config(settings: &Settings, keys: &Keys, folders: &Folders) -> EngineConfig {
     #[cfg(not(feature = "rig"))]
     let endpoints = kalam_engine::Endpoints::default();
@@ -438,5 +470,32 @@ fn phase_name(phase: PillPhase) -> &'static str {
         PillPhase::Held => "held",
         PillPhase::Notice => "notice",
         PillPhase::Error => "error",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_switch_flipped_quickly_ends_where_the_user_left_it() {
+        let (done, applied) = channel();
+        let (go, wait) = channel();
+        let switch = latest(move |on: bool| {
+            wait.recv().unwrap();
+            done.send(on).unwrap();
+        });
+        let next = || applied.recv_timeout(Duration::from_secs(5)).unwrap();
+        switch.send(true).unwrap();
+        go.send(()).unwrap();
+        assert!(next());
+        switch.send(false).unwrap();
+        // It is busy with "off" by now; what comes meanwhile is settled in one step, or none.
+        std::thread::sleep(Duration::from_millis(100));
+        [true, false, true].into_iter().for_each(|on| switch.send(on).unwrap());
+        (0..3).for_each(|_| go.send(()).unwrap());
+        assert_eq!((next(), next()), (false, true));
+        switch.send(true).unwrap();
+        assert!(applied.recv_timeout(Duration::from_millis(200)).is_err(), "nothing changed, nothing to do");
     }
 }

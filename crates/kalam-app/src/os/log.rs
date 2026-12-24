@@ -24,7 +24,15 @@ pub fn start(folder: &Path) {
     if LOG.set(Mutex::new(log)).is_err() {
         return;
     }
-    std::panic::set_hook(Box::new(|info| write(&format!("PANIC {info}"))));
+    std::panic::set_hook(Box::new(|info| write(&crash(info))));
+}
+
+/// Where it happened, and why only if the reason is a fixed text: others can quote what was being worked on, such as
+/// "byte index 3 is not a char boundary" with the dictated text behind it.
+fn crash(info: &std::panic::PanicHookInfo) -> String {
+    let place = info.location().map(ToString::to_string).unwrap_or_default();
+    let reason = info.payload().downcast_ref::<&'static str>().copied().unwrap_or("");
+    format!("PANIC {place} {reason}")
 }
 
 pub fn write(line: &str) {
@@ -56,5 +64,27 @@ impl Log {
             let _ = file.write_all(line.as_bytes());
         }
         self.written += line.len() as u64;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_crash_is_logged_without_the_text_it_happened_on() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = lines.clone();
+        std::panic::set_hook(Box::new(move |info| sink.lock().unwrap().push(crash(info))));
+        let dictated = String::from("سر private words");
+        let cut = dictated.clone();
+        assert!(std::thread::spawn(move || cut[..1].len()).join().is_err());
+        assert!(std::thread::spawn(|| panic!("a fixed reason")).join().is_err());
+        let _ = std::panic::take_hook();
+        let lines = lines.lock().unwrap().join("\n");
+        assert!(lines.contains("log.rs"), "{lines}");
+        assert!(lines.contains("a fixed reason"), "{lines}");
+        assert!(!lines.contains("private words"), "{lines}");
     }
 }
