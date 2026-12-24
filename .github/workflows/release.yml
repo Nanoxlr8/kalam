@@ -1,8 +1,9 @@
-# A tag such as v2.0.0-beta.1 publishes the installer that CI built and tested for that very commit.
+# A new version in installer/release.txt, such as 2.0.0-beta.1, publishes the installer that CI built and tested for that very commit.
 name: Release
 on:
   push:
-    tags: ["v*"]
+    branches: ["main", "claude/**"]
+    paths: ["installer/release.txt"]
 permissions:
   contents: write
   actions: read
@@ -13,8 +14,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@v4
+      - run: echo "TAG=v$(tr -d '[:space:]' < installer/release.txt)" >> "$GITHUB_ENV"
       - name: Wait until every check of this commit has passed
         run: |
           while :; do
@@ -34,4 +36,4 @@ jobs:
           Download `Kalam-Setup.exe` and run it (Windows 10 or 11, 64-bit). It is not signed, so Windows may ask first: More info, then Run anyway. Settings and history of Kalam 1 are taken over.
           NOTES
           case "$TAG" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
-          gh release create "$TAG" files/* --verify-tag --title "Kalam ${TAG#v}" --notes-file notes.md $kind
+          gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "Kalam ${TAG#v}" --notes-file notes.md $kind
