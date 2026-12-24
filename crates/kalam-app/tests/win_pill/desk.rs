@@ -99,6 +99,15 @@ fn frame(window: HWND) -> RECT {
     rect
 }
 
+fn fills_the_screen(window: HWND) -> bool {
+    let mut at = RECT::default();
+    // SAFETY: plain calls. While windows change places there may be none in front.
+    let found = unsafe { GetWindowRect(window, &mut at) }.is_ok();
+    // SAFETY: plain calls.
+    let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    found && at.left <= 0 && at.top <= 0 && at.right >= width && at.bottom >= height
+}
+
 fn middle(window: HWND) -> POINT {
     let r = frame(window);
     POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }
@@ -485,8 +494,26 @@ fn desk_3_hides_over_full_screen() {
     pump(ms(800));
     let window = pill.window();
     let normal = is_visible(window);
-    key(VK_F11, 0);
-    pump(ms(2500));
+    // Edge can miss a key while it is still starting, so the pill is only judged once Edge has really changed.
+    let turn = |wanted: bool| {
+        let begin = Instant::now();
+        while begin.elapsed() < ms(30_000) {
+            key(VK_F11, 0);
+            let pressed = Instant::now();
+            while pressed.elapsed() < ms(5000) {
+                pump(ms(50));
+                // SAFETY: plain call.
+                if fills_the_screen(unsafe { GetForegroundWindow() }) == wanted {
+                    pump(ms(1500));
+                    return;
+                }
+            }
+            println!("Edge did not take F11");
+        }
+        shoot("desk-fullscreen");
+        panic!("Edge did not change to full screen: {wanted}");
+    };
+    turn(true);
     let full = is_visible(window);
     shoot("desk-fullscreen");
     pill.set_model(&listening("the user presses the key"), ms(1500));
@@ -495,8 +522,7 @@ fn desk_3_hides_over_full_screen() {
     pill.set_model(&idle(), ms(3000));
     pump(ms(600));
     let after = is_visible(window);
-    key(VK_F11, 0);
-    pump(ms(2500));
+    turn(false);
     let back = is_visible(window);
     let _ = browser.kill();
     let _ = browser.wait();
