@@ -50,7 +50,28 @@ impl Uia {
 
 // ------------------------------------------------------------------ apps that hang
 
-static STRIKES: Mutex<Option<HashMap<String, u8>>> = Mutex::new(None);
+/// An app that hangs twice within this time is not asked again until it has passed. Not for good: any app
+/// can be slow for a moment on a computer short of memory.
+const STRUCK_OUT_FOR: Duration = Duration::from_secs(5 * 60);
+
+#[derive(Clone, Copy)]
+struct Strikes {
+    count: u8,
+    last: Instant,
+}
+
+impl Strikes {
+    fn one_more(earlier: Option<Strikes>, now: Instant) -> Strikes {
+        let recent = earlier.filter(|strikes| now.duration_since(strikes.last) < STRUCK_OUT_FOR);
+        Strikes { count: recent.map_or(0, |strikes| strikes.count).saturating_add(1), last: now }
+    }
+
+    fn are_out(self, now: Instant) -> bool {
+        self.count >= 2 && now.duration_since(self.last) < STRUCK_OUT_FOR
+    }
+}
+
+static STRIKES: Mutex<Option<HashMap<String, Strikes>>> = Mutex::new(None);
 
 fn open<T>(shared: &'static Mutex<T>) -> MutexGuard<'static, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
@@ -59,12 +80,13 @@ fn open<T>(shared: &'static Mutex<T>) -> MutexGuard<'static, T> {
 /// This app kept a worker beyond the deadline.
 pub fn strike(exe: &str) {
     let mut strikes = open(&STRIKES);
-    let count = strikes.get_or_insert_default().entry(exe.into()).or_default();
-    *count = count.saturating_add(1);
+    let strikes = strikes.get_or_insert_default();
+    let now = Strikes::one_more(strikes.get(exe).copied(), Instant::now());
+    strikes.insert(exe.into(), now);
 }
 
 pub fn is_struck_out(exe: &str) -> bool {
-    open(&STRIKES).as_ref().and_then(|strikes| strikes.get(exe)).is_some_and(|count| *count >= 2)
+    open(&STRIKES).as_ref().and_then(|strikes| strikes.get(exe)).is_some_and(|strikes| strikes.are_out(Instant::now()))
 }
 
 // ------------------------------------------------------------------ fields we have seen
@@ -421,4 +443,22 @@ unsafe fn take_array<T: Copy>(array: *mut SAFEARRAY) -> Vec<T> {
         let _ = SafeArrayDestroy(array);
     }
     copy
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_that_hung_twice_is_asked_again_later() {
+        let start = Instant::now();
+        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        let once = Strikes::one_more(None, at(0));
+        assert!(!once.are_out(at(0)));
+        let twice = Strikes::one_more(Some(once), at(1));
+        assert!(twice.are_out(at(1)) && twice.are_out(at(5)));
+        assert!(!twice.are_out(at(6)), "not for good");
+        assert!(!Strikes::one_more(Some(once), at(60)).are_out(at(60)), "two slow moments an hour apart");
+        assert!(!Strikes::one_more(Some(twice), at(60)).are_out(at(60)), "it starts from nothing");
+    }
 }

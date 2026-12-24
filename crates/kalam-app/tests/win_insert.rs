@@ -560,6 +560,9 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
         let kalam = Kalam::new();
         user_copies_text("mine");
         let text = "السلام عليكم يا Ahmed\nsecond line 😀";
+        // Edge itself can stand still for a moment, as when its graphics process dies. Kalam then cannot read
+        // the field in time, but the text has to arrive all the same.
+        let mut late = 0;
         for field in ["textarea", "rich"] {
             if field != "textarea" {
                 edge.open(field);
@@ -569,7 +572,10 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
             for round in 0..12 {
                 let more = if round == 0 { text.to_string() } else { format!(" [{round} كلمة]") };
                 let place = kalam.talk();
-                assert_eq!(place.field.state, FieldState::Editable, "{field} {round}: {:?}", place.field);
+                let answered = place.field.state != FieldState::Unknown;
+                late += usize::from(!answered);
+                assert!(late <= 1, "{field} {round}: {:?}", place.field);
+                assert!(!answered || place.field.state == FieldState::Editable, "{field} {round}: {:?}", place.field);
                 let done = kalam.put(&place, &more);
                 println!("Edge {field} {round}: {:?} {:.1} ms", done.outcome, done.ms);
                 if done.outcome != InsertOutcome::Verified {
@@ -578,7 +584,7 @@ foreach ($item in $result.Items) { "item=" + (Await ($item.Content.GetTextAsync(
                 assert!(arrived(&done), "{field} {round}: {done:?} {:?}", place.field);
                 wanted += &more;
                 edge.wait_for(field, &wanted);
-                if round > 0 {
+                if round > 0 && answered {
                     assert_eq!(done.outcome, InsertOutcome::Verified, "{field} {round}");
                 }
                 times.push(done.ms);
