@@ -81,6 +81,16 @@ LangString DELETE_DATA ${LANG_ARABIC} "تمسح كمان السجل والقام
   ${EndIf}
 !macroend
 
+; Kalam 1 ran from a folder of scripts and may have been started at sign-in. Two of them would type everything twice.
+; Its history and settings stay; Kalam takes them over at its first start.
+!macro RETIRE_KALAM_1
+  Delete "$SMSTARTUP\Kalam.lnk"
+  ${If} ${FileExists} "$APPDATA\Kalam\settings.json"
+    nsExec::Exec `powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq 'pythonw.exe' -and $$_.CommandLine -match '\x22([^\x22]+)\\app\.py' -and (Test-Path (Join-Path $$Matches[1] 'Kalam.vbs')) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"`
+    Pop $0
+  ${EndIf}
+!macroend
+
 Function .onInit
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
@@ -92,6 +102,7 @@ FunctionEnd
 
 Section
   !insertmacro CLOSE_KALAM
+  !insertmacro RETIRE_KALAM_1
   SetOutPath "$INSTDIR"
   File "/oname=Kalam.exe" "${EXE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
