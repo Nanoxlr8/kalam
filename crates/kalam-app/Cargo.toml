@@ -1,0 +1,55 @@
+[package]
+name = "kalam-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Kalam for Windows"
+
+[lib]
+name = "kalam_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "Kalam"
+path = "src/main.rs"
+
+[features]
+rig = []   # speech service and microphone from the environment, for tests/win_e2e.rs; never in a release
+
+[dependencies]
+kalam-core.workspace = true
+kalam-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows-numerics = "0.3"
+webview2-com = "0.39.1"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Cryptography",
+  "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm",
+  "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging",
+  "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming", "Win32_Media_Multimedia",
+  "Win32_Devices_FunctionDiscovery", "Win32_Devices_Properties", "Win32_Storage_FileSystem",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Environment", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes",
+  "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Recovery", "Win32_System_RemoteDesktop",
+  "Win32_System_SystemServices", "Win32_System_TaskScheduler", "Win32_System_Threading", "Win32_System_Time", "Win32_System_Variant", "Win32_System_WinRT", "Win32_System_IO",
+  "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+kalam-engine = { workspace = true, features = ["mock"] }
+
+[[test]]
+name = "win_e2e"
+required-features = ["rig"]
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }

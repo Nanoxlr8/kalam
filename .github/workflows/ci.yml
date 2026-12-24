@@ -1,0 +1,137 @@
+name: CI
+on:
+  push:
+    branches: ["main", "claude/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --all-features
+
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install a browser to test in
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tools" --no-fund --no-audit playwright
+          "$RUNNER_TEMP/tools/node_modules/.bin/playwright" install --with-deps chromium
+      - run: node --test --test-concurrency=2 ui/tests/*.test.mjs
+        env:
+          NODE_PATH: ${{ runner.temp }}/tools/node_modules
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --exclude kalam-app --all-features
+      - if: always()
+        run: cargo test -p kalam-app --lib --bins
+
+  # There is one keyboard, one focus and one clipboard, so everything in here runs one after the other.
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      KALAM_GUI_TESTS: "1"
+      # As the shipped program, but built in a fraction of the time.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release -p kalam-app --test win_context --test win_insert --test win_capture --test win_pill --test win_input --no-run
+      - name: What the app sees
+        run: cargo test --release -p kalam-app --test win_context -- --nocapture --test-threads=1
+      - name: What the app types
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_insert -- --nocapture --test-threads=1
+      - name: Microphone
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_capture -- --nocapture --test-threads=1
+      - name: Pill and tray
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_pill -- --nocapture --test-threads=1
+      - name: Hotkeys
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_input -- --ignored --nocapture --test-threads=1 hotkeys_on
+      # Last, because nothing else works on a locked desktop.
+      - name: Locking the PC
+        if: success() || failure()
+        run: cargo test --release -p kalam-app --test win_input -- --ignored --nocapture --test-threads=1 locking
+
+  # The whole app against mock speech services, from the key to the history.
+  dictation:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      KALAM_GUI_TESTS: "1"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release -p kalam-app --features rig --test win_e2e --no-run
+      - name: From the key to the history
+        timeout-minutes: 10
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture dictation::'
+      - name: When things go wrong
+        if: success() || failure()
+        timeout-minutes: 15
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture trouble::'
+      - name: Speed and cost
+        if: success() || failure()
+        timeout-minutes: 15
+        run: 'cargo test --release -p kalam-app --features rig --test win_e2e -- --test-threads=1 --nocapture numbers::'
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - name: Nothing of the end-to-end test is in it
+        shell: pwsh
+        run: |
+          $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\target\release\Kalam.exe"))
+          if (-not $bytes.Contains("KALAM_HOME") -or $bytes.Contains("KALAM_RIG")) { throw "this is not a clean build" }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress }
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.Where({ $_.name -eq "kalam-app" }).version
+          & $makensis /V2 "/DVERSION=$version" "/DEXE=$pwd\target\release\Kalam.exe" "/DOUT=$pwd\Kalam-Setup.exe" installer\kalam.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Item target\release\Kalam.exe, Kalam-Setup.exe | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+          (Get-FileHash Kalam-Setup.exe -Algorithm SHA256).Hash.ToLower() + "  Kalam-Setup.exe" | Set-Content Kalam-Setup.exe.sha256
+      - name: Install it, use it, break it, remove it
+        shell: pwsh
+        timeout-minutes: 12
+        run: installer\smoke.ps1 -Setup .\Kalam-Setup.exe -Shots smoke
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-pictures
+          path: smoke
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kalam-Setup
+          path: |
+            Kalam-Setup.exe
+            Kalam-Setup.exe.sha256

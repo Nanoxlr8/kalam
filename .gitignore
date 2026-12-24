@@ -1,11 +1,9 @@
-# Local settings, recordings, and Python runtime files
-__pycache__/
-*.py[cod]
-.venv/
-venv/
+# Rust
+target/
+
+# Local files
+*.log
 .env
 .env.*
-*.log
-data/
-recordings/
-transcripts/
+node_modules/
+__pycache__/

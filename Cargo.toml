@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+members = ["crates/kalam-core", "crates/kalam-engine", "crates/kalam-app"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+kalam-core = { path = "crates/kalam-core" }
+kalam-engine = { path = "crates/kalam-engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "io-util"] }
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+debug = false
+
+# The codec is unusably slow without optimisation, even in debug builds.
+[profile.dev.package.unsafe-libopus]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"      # a panic in one worker must never take the whole app down
+strip = true

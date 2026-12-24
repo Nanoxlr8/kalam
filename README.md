@@ -1,102 +1,74 @@
-<div align="center">
+<div dir="rtl" align="right">
 
-<img src="docs/images/recording.png" alt="Kalam listening" width="100%">
+# كلام
 
-# Kalam · كلام
+اتكلم بدل ما تكتب، في أي برنامج على ويندوز. دوس **F8** واتكلم عربي أو إنجليزي أو الاتنين في جملة واحدة، وسيب الزرار: الكلام بيتكتب مكان المؤشر.
 
-**Talk instead of type, in Arabic, English, or both in one sentence.**
-
-Press a hotkey in any Windows app, speak, and clean text shows up where your cursor is. It runs on the Gemini API free tier.
-
-![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)
-![Gemini](https://img.shields.io/badge/Gemini-free%20tier-8E75B2?style=flat-square&logo=googlegemini&logoColor=white)
-![Latency](https://img.shields.io/badge/latency-~1.7s-34D399?style=flat-square)
-![Languages](https://img.shields.io/badge/Arabic%20%2B%20English-mixed-5B7CFF?style=flat-square)
-![Local](https://img.shields.io/badge/history-100%25%20local-2B2420?style=flat-square)
-
-[Run](#run) · [Use](#use) · [Screenshots](#-a-look-inside) · [Models](#model-choice-benchmarked-2026-09-26-on-a-23s-mixed-arabicenglish-clip)
+- **التثبيت:** افتح آخر تشغيل ناجح في [صفحة CI](../../actions/workflows/ci.yml?query=is%3Asuccess) وانت داخل بحسابك على GitHub، ونزّل **Kalam-Setup** من تحت، وفك الضغط وشغّل `Kalam-Setup.exe`. الملف مش موقّع، فلو ويندوز قال إن البرنامج مش معروف: **More info** وبعدها **Run anyway**.
+- **المفتاح:** كلام بيطلب منك أول مرة مفتاح مجاني من جوجل، وبيوريك تجيبه إزاي.
+- **الخصوصية:** مع المفتاح المجاني جوجل ممكن تستخدم التسجيلات لتحسين منتجاتها، وممكن ناس تراجعها. لشغل العملاء استخدم مفتاح مدفوع أو المحرك اللي بيشتغل على جهازك من غير نت.
+- **لو كنت بتستخدم كلام 1:** ثبّت فوقه، وسجلك وقاموسك وإعداداتك هيفضلوا زي ما هم.
 
 </div>
 
----
+<img src="docs/images/home-ar.png" alt="الصفحة الرئيسية بالعربي">
 
-## 🎙️ A look inside
+# Kalam
 
-<table>
-<tr>
-<td align="center" width="50%"><img src="docs/images/home.png" alt="Home"><br><sub><b>Home</b> · pick a mode, see your last dictation, latency and free-tier quota at a glance</sub></td>
-<td align="center" width="50%"><img src="docs/images/home-ar.png" alt="Arabic UI"><br><sub><b>واجهة عربي كاملة</b> · full right-to-left Arabic interface</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/images/history.png" alt="History"><br><sub><b>History</b> · every dictation, searchable, stored only on your PC</sub></td>
-<td align="center"><img src="docs/images/usage.png" alt="Usage"><br><sub><b>Usage & limits</b> · requests, tokens and what it would cost on the paid tier</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/images/snippets.png" alt="Snippets"><br><sub><b>Snippets</b> · say “my email” and get the full text</sub></td>
-<td align="center"><img src="docs/images/dictionary.png" alt="Dictionary"><br><sub><b>Dictionary</b> · teach it names and terms like ZATCA</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/images/settings.png" alt="Settings"><br><sub><b>Settings</b> · hotkey, dialect, mic, model and fallback</sub></td>
-<td align="center"><img src="docs/images/home-light.png" alt="Light theme"><br><sub><b>Light theme</b> · one click in the sidebar</sub></td>
-</tr>
-</table>
+Talk instead of typing, in any Windows app. Hold **F8**, speak Arabic, English or both in one sentence, let go, and the text is where your cursor is.
 
-| | Why people like it |
-|:-:|---|
-| ⚡ | **Fast**: about 1.7 s from releasing the key to text in your app |
-| 🌍 | **Mixed language**: «بكرة عندنا meeting مع الـ client» comes out exactly as you said it |
-| 🧠 | **Three modes**: Smart, Exact, Rewrite (email tone in Outlook) |
-| 🗣️ | **Dialects**: Egyptian, Gulf, Levantine, Formal Arabic |
-| 💸 | **Free**: runs on the Gemini free tier, with live quota gauges |
-| 🔒 | **Private**: settings and history stay in `%APPDATA%\Kalam` |
+<img src="docs/images/home.png" alt="The home page">
 
-## Run
+## What it does
 
-```
-pip install -r requirements.txt
-pythonw app.py            # or double-click Kalam.vbs
-powershell -ExecutionPolicy Bypass -File install_shortcut.ps1          # Desktop + Start Menu shortcut
-powershell -ExecutionPolicy Bypass -File install_shortcut.ps1 -Startup # ...and launch at sign-in
-```
+- **Writes while you talk**, so there is little left to wait for when you let go.
+- **Keeps mixed speech mixed:** «بكرة عندنا meeting مع الـ client» comes out with the English words in English letters. It knows Egyptian, Gulf, Levantine and formal Arabic.
+- **Three styles:** *Smart* drops “umm” and false starts, *Exact* keeps every word, *Rewrite* makes polished text of it. You can choose one per app.
+- **Loses nothing:** every recording is on your disk before it is sent. If the internet is gone, it is written later.
+- **Learns your words:** a dictionary for names and terms, and snippets for text you use often.
+- **Stays small:** one program without Python or Electron, and nothing to do for your processor while you are not talking.
 
-## Use
-
-| Action | Key |
+| | |
 |---|---|
-| Start/stop (tap) | **F8** |
-| Push-to-talk | hold **F8** and release when you finish |
-| Cancel | **Esc** |
+| <img src="docs/images/history.png" alt="History"> | <img src="docs/images/dictionary.png" alt="Dictionary, in Arabic"> |
+| <img src="docs/images/engines.png" alt="Speech engines"> | <img src="docs/images/usage.png" alt="Usage and limits"> |
 
-You can change the hotkey in Settings.
+## Install
 
-- **Smart**: removes fillers (امم، um) and false starts, adds punctuation, and turns spoken lists (واحد، اتنين) into numbered lists.
-- **Exact**: near-verbatim, with punctuation added.
-- **Rewrite**: turns what you said into polished text. It adapts to the app you're in, for example an email tone in Outlook.
-- **Snippets**: define a trigger phrase for text you use often.
-- **Dictionary**: spelling hints (ZATCA, names) plus replacements that run after transcription.
+You need 64-bit Windows 10 (version 1809) or newer.
 
-## Model choice (benchmarked 2026-09-26 on a 23s mixed Arabic/English clip)
+1. Signed in to GitHub, open the newest green run on the [CI page](../../actions/workflows/ci.yml?query=is%3Asuccess) and download **Kalam-Setup** under *Artifacts*. Unzip it and run `Kalam-Setup.exe`. It needs no administrator password.
+2. The installer is not signed, so Windows SmartScreen may say it does not know it. Choose **More info**, then **Run anyway**. The `.sha256` file in the same zip lets you check the download.
+3. Kalam asks for a free Gemini key and shows you how to get one at [Google AI Studio](https://aistudio.google.com/apikey).
 
-| Model | API latency | Notes |
-|---|---|---|
-| **gemini-3.5-flash-lite** (default) | ~1.8s | Cheapest and fastest. Mixed script and lists are correct. |
-| gemini-3.1-flash-lite (fallback) | ~2.5s | Has its own free quota. |
-| gemini-3.8-flash | ~5s | Best quality, but a small free quota. Good for Rewrite. |
-| gemini-2.5-flash / -lite | — | Retired for new users (404). |
-| gemini-3.5-transcribe | — | Not available on the free tier here. |
+Coming from Kalam 1? Install over it. History, dictionary, snippets, settings and key are taken over, and the old one is stopped so that two do not type at once.
 
-Latency tricks:
-- Audio is compressed with Opus (about 6× smaller than WAV).
-- Audio is encoded while you talk, so stopping adds only ~25 ms. Silent recordings are skipped.
-- The HTTPS connection is warmed while you talk and reused afterwards.
-- Thinking is set to minimal and the response is streamed.
+## Keys
 
-## Rate limits and latency in the UI
+| | |
+|---|---|
+| Hold **F8** | Talk, let go to finish |
+| Tap **F8** | Start, tap again to finish |
+| **Esc** | Cancel; the recording stays in the history |
+| **Shift+F8** | Type the last text again |
+| **Ctrl+F8** | Change the selected text by voice: “make this shorter” |
 
-- **Home → Rate limits**: live RPM, RPD and TPM gauges for the active model, plus a countdown to the daily reset (midnight Pacific).
-- The starting limits are estimates. When Google returns a 429, Kalam reads the real quota from the error and saves it.
-- **Home → Latency**: the time from stop to pasted text, split into first word, full answer, encode and paste. Also shows a sparkline, p50/p90 and a free Ping for network RTT.
-- **Usage & limits**: requests, tokens, what it would cost on the paid tier, per-model latency, and editable limits.
+All of them can be changed in Settings, also to a side button of the mouse.
 
-Data (settings, API key, history DB) lives in `%APPDATA%\Kalam`. Nothing leaves your PC except the audio sent to Gemini.
+## Your voice and your privacy
+
+- With a **free** Gemini key, Google may use your recordings to improve its products, and people may review them. For client work or anything private, use a paid key or the offline engine.
+- The **offline engine** is an optional download in Settings → Engines. It runs on your PC: no internet, and nothing leaves it. It needs a reasonably fast PC and can be slower.
+- ElevenLabs and Groq can be added as backups, with their own keys and terms.
+- History, recordings and settings stay in `%APPDATA%\Kalam`, and keys are encrypted for your Windows account. Recordings are deleted after 7 days; you can change that. Kalam takes no screenshots, and the text around the cursor is only read to get spaces and capitals right, which you can switch off.
+
+## Build
+
+With [Rust](https://rustup.rs) on Windows, and [NSIS](https://nsis.sourceforge.io) for the installer:
+
+```
+cargo build --release
+makensis -DVERSION=2.0.0 -DEXE=..\target\release\Kalam.exe installer\kalam.nsi
+```
+
+`cargo test` runs everything that needs no desktop, on any system. `ui/index.html?mock` opens the main window in a browser without the program. How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/BRIDGE.md](docs/BRIDGE.md).
