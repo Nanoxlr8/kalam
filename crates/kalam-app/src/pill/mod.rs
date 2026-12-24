@@ -662,6 +662,8 @@ impl State {
     }
 
     fn on_release(&mut self, at: POINT, inner: &Inner) -> Option<News> {
+        // The last movement may not have arrived: it belongs where the button was let go.
+        self.drag(at, inner);
         let press = self.press.take()?;
         // SAFETY: we have the capture.
         let _ = unsafe { ReleaseCapture() };

@@ -341,7 +341,10 @@ fn desk_1_the_pill_leaves_the_focus_alone() {
     mouse(MOUSEEVENTF_LEFTDOWN);
     for step in 1..=20 {
         point(from.x - 15 * step, from.y - 20 * step);
-        pump(ms(10));
+        // The last step and letting go come together.
+        if step < 20 {
+            pump(ms(10));
+        }
     }
     mouse(MOUSEEVENTF_LEFTUP);
     pump(ms(100));
