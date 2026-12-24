@@ -1,0 +1,37 @@
+# A tag such as v2.0.0-beta.1 publishes the installer that CI built and tested for that very commit.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Wait until every check of this commit has passed
+        run: |
+          while :; do
+            runs=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$GITHUB_SHA&per_page=50" --jq '[.workflow_runs[] | select(.name != "Release")]')
+            echo "$runs" | jq -r '.[] | "\(.name): \(.status) \(.conclusion)"'
+            if echo "$runs" | jq -e 'any(.status == "completed" and .conclusion != "success")' > /dev/null; then exit 1; fi
+            if echo "$runs" | jq -e 'any(.name == "CI") and all(.status == "completed")' > /dev/null; then break; fi
+            sleep 20
+          done
+          echo "CI=$(echo "$runs" | jq -r '[.[] | select(.name == "CI")][0].id')" >> "$GITHUB_ENV"
+      - run: gh run download "$CI" --name Kalam-Setup --dir files && cd files && sha256sum -c Kalam-Setup.exe.sha256
+      - name: Publish
+        run: |
+          cat > notes.md <<'NOTES'
+          نزّل `Kalam-Setup.exe` وشغّله. لو ويندوز قال إن البرنامج مش معروف: More info ثم Run anyway، لأن الملف مش موقّع.
+
+          Download `Kalam-Setup.exe` and run it (Windows 10 or 11, 64-bit). It is not signed, so Windows may ask first: More info, then Run anyway. Settings and history of Kalam 1 are taken over.
+          NOTES
+          case "$TAG" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$TAG" files/* --verify-tag --title "Kalam ${TAG#v}" --notes-file notes.md $kind
