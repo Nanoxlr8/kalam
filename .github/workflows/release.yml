@@ -1,4 +1,5 @@
-# A new version in installer/release.txt, such as 2.0.0-beta.1, publishes the installer that CI built and tested for that very commit.
+# A new version in installer/release.txt, such as 2.0.0-beta.1, puts the installer that CI built and tested
+# for that very commit on the release page of that version.
 name: Release
 on:
   push:
@@ -28,12 +29,6 @@ jobs:
           done
           echo "CI=$(echo "$runs" | jq -r '[.[] | select(.name == "CI")][0].id')" >> "$GITHUB_ENV"
       - run: gh run download "$CI" --name Kalam-Setup --dir files && cd files && sha256sum -c Kalam-Setup.exe.sha256
-      - name: Publish
-        run: |
-          cat > notes.md <<'NOTES'
-          نزّل `Kalam-Setup.exe` وشغّله. لو ويندوز قال إن البرنامج مش معروف: More info ثم Run anyway، لأن الملف مش موقّع.
-
-          Download `Kalam-Setup.exe` and run it (Windows 10 or 11, 64-bit). It is not signed, so Windows may ask first: More info, then Run anyway. Settings and history of Kalam 1 are taken over.
-          NOTES
-          case "$TAG" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
-          gh release create "$TAG" files/* --target "$GITHUB_SHA" --title "Kalam ${TAG#v}" --notes-file notes.md $kind
+      # The page itself is made by hand: GitHub does not let a workflow tag a commit that changes workflows.
+      - name: Put the files on the release page
+        run: gh release upload "$TAG" files/* --clobber
